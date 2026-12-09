@@ -24,6 +24,7 @@ public class BlokService extends AccessibilityService {
         int node = 0;
     }
 
+    public static volatile boolean hidup = false;
     Config cfg;
     Set<String> appBlok, chrome, play, installer, pengaturan;
     boolean installerTotal, debug;
@@ -63,6 +64,14 @@ public class BlokService extends AccessibilityService {
         maksDalam = (int) cfg.angka("maks_kedalaman", 16);
         maksNode = (int) cfg.angka("maks_node", 250);
         tinggi = getResources().getDisplayMetrics().heightPixels;
+        hidup = true;
+        try {
+            Notif.kanal(this);
+            startForeground(1, Notif.buat(this, "BlokWeb aktif", false, Notif.FG));
+            ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(2);
+            Watchdog.jadwal(this);
+        } catch (Exception e) {
+        }
     }
 
     boolean dipantau(String p) {
@@ -291,4 +300,16 @@ public class BlokService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {}
+
+    @Override
+    public boolean onUnbind(android.content.Intent i) {
+        hidup = false;
+        return super.onUnbind(i);
+    }
+
+    @Override
+    public void onDestroy() {
+        hidup = false;
+        super.onDestroy();
+    }
 }
