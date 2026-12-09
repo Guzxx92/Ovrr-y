@@ -1,5 +1,10 @@
 
 [opsi]
+poll_ms=120
+min_scan_ms=40
+stabil_maks=20
+maks_kedalaman=16
+maks_node=250
 debug=true
 installer_total=false
 play_atas=0.45

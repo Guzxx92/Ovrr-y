@@ -4,49 +4,47 @@ import android.accessibilityservice.AccessibilityService;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.File;
 import java.io.FileWriter;
+import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class BlokService extends AccessibilityService {
+
+    static class Snap {
+        StringBuilder semua = new StringBuilder();
+        StringBuilder atas = new StringBuilder();
+        StringBuilder input = new StringBuilder();
+        String url = null;
+        String urlCadangan = null;
+        int node = 0;
+    }
 
     Config cfg;
     Set<String> appBlok, chrome, play, installer, pengaturan;
     boolean installerTotal, debug;
     double playAtas;
-    int tinggi;
+    int tinggi, maksDalam, maksNode, maksStabil, pollMs, minScanMs;
 
     final Handler h = new Handler(Looper.getMainLooper());
-    boolean polling = false;
-    int kosong = 0;
-    String lastLog = "";
+    final Rect rc = new Rect();
+    boolean polling = false, depan = false;
+    String target = "";
+    int sigTerakhir = 0, stabil = 0, luar = 0;
+    long lastScan = 0, lastHome = 0;
+    String lastLayarLog = "", lastHomeLog = "";
 
     final Runnable cek = new Runnable() {
         @Override
         public void run() {
             polling = false;
-            if (cfg == null) return;
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null || root.getPackageName() == null) {
-                if (kosong++ < 8) mulaiPoll();
-                return;
-            }
-            kosong = 0;
-            String p = root.getPackageName().toString().toLowerCase();
-            if (!dipantau(p)) return;
-            periksa(p, root);
-            mulaiPoll();
+            if (cfg != null && target.length() > 0) proses(target);
         }
     };
-
-    void mulaiPoll() {
-        if (polling) return;
-        polling = true;
-        h.postDelayed(cek, 400);
-    }
 
     @Override
     protected void onServiceConnected() {
@@ -59,6 +57,11 @@ public class BlokService extends AccessibilityService {
         installerTotal = cfg.bool("installer_total", false);
         debug = cfg.bool("debug", false);
         playAtas = cfg.angka("play_atas", 0.45);
+        pollMs = (int) cfg.angka("poll_ms", 120);
+        minScanMs = (int) cfg.angka("min_scan_ms", 40);
+        maksStabil = (int) cfg.angka("stabil_maks", 20);
+        maksDalam = (int) cfg.angka("maks_kedalaman", 16);
+        maksNode = (int) cfg.angka("maks_node", 250);
         tinggi = getResources().getDisplayMetrics().heightPixels;
     }
 
@@ -73,19 +76,129 @@ public class BlokService extends AccessibilityService {
         String p = e.getPackageName().toString().toLowerCase();
 
         if (appBlok.contains(p)) { home("app " + p); return; }
-        if (!dipantau(p)) return;
 
-        AccessibilityNodeInfo root = cariRoot(p);
-        if (root != null) periksa(p, root);
-        mulaiPoll();
+        if (!dipantau(p)) {
+            if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) reset();
+            return;
+        }
+
+        if (installerTotal && installer.contains(p)) { home("installer total"); return; }
+
+        if (!p.equals(target)) {
+            target = p;
+            sigTerakhir = 0;
+            stabil = 0;
+            luar = 0;
+        }
+
+        long now = SystemClock.uptimeMillis();
+        if (now - lastScan >= minScanMs) proses(p);
+        else jadwal(minScanMs);
+    }
+
+    void jadwal(int ms) {
+        if (polling) return;
+        polling = true;
+        h.postDelayed(cek, ms);
+    }
+
+    void reset() {
+        h.removeCallbacks(cek);
+        polling = false;
+        target = "";
+        sigTerakhir = 0;
+        stabil = 0;
+        luar = 0;
+    }
+
+    void proses(String t) {
+        lastScan = SystemClock.uptimeMillis();
+        AccessibilityNodeInfo root = cariRoot(t);
+
+        if (depan) luar = 0;
+        else if (++luar > 8) { reset(); return; }
+        if (root == null) { jadwal(pollMs); return; }
+
+        Snap s = new Snap();
+        boolean ringan = false;
+
+        if (chrome.contains(t)) {
+            String u = urlById(root);
+            if (u != null) {
+                s.url = u;
+                ringan = true;
+                if (cocokDomain(u)) { home("url " + u); return; }
+            }
+        }
+        if (!ringan) kumpul(root, 0, s);
+
+        String url = s.url != null ? s.url : s.urlCadangan;
+        int hs = (t + "#" + s.semua + "#" + s.input + "#" + url).hashCode();
+
+        if (hs == sigTerakhir) {
+            stabil++;
+        } else {
+            sigTerakhir = hs;
+            stabil = 0;
+            String alasan = evaluasi(t, s, url);
+            if (alasan != null) { home(alasan); return; }
+        }
+
+        if (stabil < maksStabil) jadwal(pollMs);
+    }
+
+    String evaluasi(String t, Snap s, String url) {
+        String semua = s.semua.toString();
+
+        if (pengaturan.contains(t)) {
+            return cfg.cocok("kata_proteksi", semua) ? "pengaturan proteksi" : null;
+        }
+
+        if (play.contains(t)) {
+            logLayar(t, semua);
+            if (cfg.cocok("kata_store", s.input.toString())) return "play pencarian";
+            if (cfg.cocok("penanda_detail", semua)
+                    && cfg.cocok("kata_store", s.atas.toString())) {
+                return "play detail";
+            }
+            return null;
+        }
+
+        if (installer.contains(t)) {
+            logLayar(t, semua);
+            if (cfg.cocok("kata_store", semua)) return "installer kata_store";
+            if (cfg.cocok("kata_proteksi", semua)) return "installer proteksi";
+            return null;
+        }
+
+        if (chrome.contains(t)) {
+            if (cfg.cocok("kata_dns_browser", semua)) return "dns browser";
+            if (url != null && cocokDomain(url)) return "url " + url;
+        }
+        return null;
+    }
+
+    void home(String alasan) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastHome >= 250) {
+            lastHome = now;
+            performGlobalAction(GLOBAL_ACTION_HOME);
+        }
+        if (debug && !alasan.equals(lastHomeLog)) {
+            lastHomeLog = alasan;
+            tulis("HOME: " + alasan);
+        }
+        reset();
     }
 
     AccessibilityNodeInfo cariRoot(String p) {
         AccessibilityNodeInfo r = getRootInActiveWindow();
         if (r != null && r.getPackageName() != null
                 && p.equals(r.getPackageName().toString().toLowerCase())) {
+            depan = true;
             return r;
         }
+        depan = false;
         List<AccessibilityWindowInfo> ws = getWindows();
         if (ws != null) {
             for (AccessibilityWindowInfo w : ws) {
@@ -99,101 +212,50 @@ public class BlokService extends AccessibilityService {
         return null;
     }
 
-    void periksa(String p, AccessibilityNodeInfo root) {
-        if (installer.contains(p) && installerTotal) { home("installer total"); return; }
-
-        if (pengaturan.contains(p)) {
-            if (adaTeks(root, 0, "kata_proteksi", -1)) home("pengaturan proteksi");
-            return;
-        }
-
-        if (play.contains(p)) {
-            logLayar(p, root);
-            StringBuilder sb = new StringBuilder();
-            kumpulInput(root, 0, sb);
-            if (cfg.cocok("kata_store", sb.toString().toLowerCase())) {
-                home("play pencarian");
-                return;
-            }
-            if (adaTeks(root, 0, "penanda_detail", -1)
-                    && adaTeks(root, 0, "kata_store", playAtas)) {
-                home("play detail");
-            }
-            return;
-        }
-
-        if (installer.contains(p)) {
-            logLayar(p, root);
-            if (adaTeks(root, 0, "kata_store", -1)) { home("installer kata_store"); return; }
-            if (adaTeks(root, 0, "kata_proteksi", -1)) home("installer proteksi");
-            return;
-        }
-
-        // Chrome
-        if (adaTeks(root, 0, "kata_dns_browser", -1)) { home("dns browser"); return; }
-        String url = cariUrl(root);
-        if (url != null && cocokDomain(url)) home("url");
-    }
-
-    void home(String alasan) {
-        log("HOME: " + alasan);
-        performGlobalAction(GLOBAL_ACTION_HOME);
-    }
-
-    boolean adaTeks(AccessibilityNodeInfo n, int depth, String sec, double atas) {
-        if (n == null || depth > 20) return false;
-        if (!n.isVisibleToUser()) return false;
-        if (atas > 0) {
-            Rect r = new Rect();
-            n.getBoundsInScreen(r);
-            if (r.top > tinggi * atas) return false;
-        }
-        CharSequence t = n.getText();
-        CharSequence c = n.getContentDescription();
-        String s = ((t == null ? "" : t.toString()) + " "
-                + (c == null ? "" : c.toString())).toLowerCase();
-        if (cfg.cocok(sec, s)) return true;
-        for (int i = 0; i < n.getChildCount(); i++) {
-            if (adaTeks(n.getChild(i), depth + 1, sec, atas)) return true;
-        }
-        return false;
-    }
-
-    void kumpulInput(AccessibilityNodeInfo n, int depth, StringBuilder sb) {
-        if (n == null || depth > 20) return;
-        CharSequence cls = n.getClassName();
-        if (cls != null && cls.toString().contains("EditText") && n.getText() != null) {
-            sb.append(n.getText()).append(' ');
-        }
-        for (int i = 0; i < n.getChildCount(); i++) {
-            kumpulInput(n.getChild(i), depth + 1, sb);
-        }
-    }
-
-    String cariUrl(AccessibilityNodeInfo root) {
-        String id = root.getPackageName() + ":id/url_bar";
-        List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(id);
+    String urlById(AccessibilityNodeInfo root) {
+        List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByViewId(
+                root.getPackageName() + ":id/url_bar");
         if (l != null && !l.isEmpty() && l.get(0).getText() != null) {
             return l.get(0).getText().toString();
         }
-        return scan(root, 0);
+        return null;
     }
 
-    String scan(AccessibilityNodeInfo n, int depth) {
-        if (n == null || depth > 12) return null;
+    void kumpul(AccessibilityNodeInfo n, int d, Snap s) {
+        if (n == null || d > maksDalam || s.node >= maksNode) return;
+        if (!n.isVisibleToUser()) return;
+        s.node++;
+
+        CharSequence t = n.getText();
+        CharSequence c = n.getContentDescription();
+        String txt = ((t == null ? "" : t.toString()) + " "
+                + (c == null ? "" : c.toString())).trim().toLowerCase();
+
+        if (txt.length() > 0) {
+            s.semua.append(txt).append(" | ");
+            n.getBoundsInScreen(rc);
+            if (rc.top <= tinggi * playAtas) s.atas.append(txt).append(" | ");
+        }
+
         CharSequence cls = n.getClassName();
+        if (t != null && cls != null && cls.toString().contains("EditText")) {
+            s.input.append(t.toString().toLowerCase()).append(" | ");
+            if (s.urlCadangan == null) s.urlCadangan = t.toString();
+        }
+
         String vid = n.getViewIdResourceName();
-        if (cls != null && cls.toString().contains("EditText") && n.getText() != null) {
-            return n.getText().toString();
+        if (t != null && vid != null) {
+            if (vid.endsWith(":id/url_bar")) {
+                if (s.url == null) s.url = t.toString();
+            } else if (vid.contains("url") && s.urlCadangan == null) {
+                s.urlCadangan = t.toString();
+            }
         }
-        if (vid != null && vid.contains("url") && n.getText() != null) {
-            return n.getText().toString();
+
+        int cnt = n.getChildCount();
+        for (int i = 0; i < cnt; i++) {
+            kumpul(n.getChild(i), d + 1, s);
         }
-        for (int i = 0; i < n.getChildCount(); i++) {
-            String r = scan(n.getChild(i), depth + 1);
-            if (r != null) return r;
-        }
-        return null;
     }
 
     boolean cocokDomain(String url) {
@@ -204,34 +266,24 @@ public class BlokService extends AccessibilityService {
         return false;
     }
 
-    void semuaTeks(AccessibilityNodeInfo n, int d, StringBuilder sb) {
-        if (n == null || d > 20 || sb.length() > 400) return;
-        if (!n.isVisibleToUser()) return;
-        CharSequence t = n.getText();
-        if (t != null && t.length() > 0) sb.append(t).append(" | ");
-        for (int i = 0; i < n.getChildCount(); i++) {
-            semuaTeks(n.getChild(i), d + 1, sb);
-        }
-    }
-
-    void logLayar(String p, AccessibilityNodeInfo root) {
+    void logLayar(String t, String semua) {
         if (!debug) return;
-        StringBuilder sb = new StringBuilder();
-        semuaTeks(root, 0, sb);
-        log("LAYAR " + p + " :: " + sb);
+        String s = "LAYAR " + t + " :: "
+                + (semua.length() > 400 ? semua.substring(0, 400) : semua);
+        if (s.equals(lastLayarLog)) return;
+        lastLayarLog = s;
+        lastHomeLog = "";
+        tulis(s);
     }
 
-    void log(String s) {
-        if (!debug || s.equals(lastLog)) return;
-        lastLog = s;
+    void tulis(String s) {
         try {
             File dir = getExternalFilesDir(null);
             if (dir == null) return;
-            File f = new File(dir, "log.txt");
+            File f = new File(dir, "Ovrr-y_log.txt");
             if (f.length() > 200000) f.delete();
             FileWriter w = new FileWriter(f, true);
-            w.write(new java.text.SimpleDateFormat("HH:mm:ss").format(new Date())
-                    + " " + s + "\n");
+            w.write(new SimpleDateFormat("HH:mm:ss").format(new Date()) + " " + s + "\n");
             w.close();
         } catch (Exception e) {
         }
