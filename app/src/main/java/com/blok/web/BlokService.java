@@ -3,6 +3,9 @@ package com.blok.web;
 import android.accessibilityservice.AccessibilityService;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
@@ -25,13 +28,18 @@ public class BlokService extends AccessibilityService {
         String urlCadangan = null;
         int node = 0;
         int tombol = 0;
+        boolean iklanAtas = false;
     }
 
     public static volatile boolean hidup = false;
 
     Config cfg;
-    Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall;
-    boolean installerTotal, debug, playDetail;
+    Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall, iklan;
+    Set<String> launcher = new HashSet<String>();
+    Set<String> labelApp = new HashSet<String>();
+    long labelWaktu = 0;
+    boolean installerTotal, installerPaksa, installerIzinUpdate;
+    boolean debug, playDetail, playAbaikanIklan;
     double playAtas, playPrefix;
     int tinggi, maksDalam, maksNode, maksStabil, pollMs, minScanMs;
 
@@ -60,9 +68,13 @@ public class BlokService extends AccessibilityService {
         installer = cfg.set("installer");
         pengaturan = cfg.set("pengaturan");
         tombolInstall = cfg.set("install_tombol");
+        iklan = cfg.set("iklan");
         installerTotal = cfg.bool("installer_total", false);
+        installerPaksa = cfg.bool("installer_paksa", true);
+        installerIzinUpdate = cfg.bool("installer_izinkan_update", true);
         debug = cfg.bool("debug", false);
         playDetail = cfg.bool("play_detail", true);
+        playAbaikanIklan = cfg.bool("play_abaikan_iklan", true);
         playAtas = cfg.angka("play_atas", 0.45);
         playPrefix = cfg.angka("play_prefix", 0.8);
         pollMs = (int) cfg.angka("poll_ms", 120);
@@ -71,6 +83,9 @@ public class BlokService extends AccessibilityService {
         maksDalam = (int) cfg.angka("maks_kedalaman", 16);
         maksNode = (int) cfg.angka("maks_node", 250);
         tinggi = getResources().getDisplayMetrics().heightPixels;
+
+        bangunLauncher();
+        bangunLabel();
 
         hidup = true;
         try {
@@ -84,6 +99,35 @@ public class BlokService extends AccessibilityService {
         }
     }
 
+    void bangunLauncher() {
+        launcher.clear();
+        launcher.addAll(cfg.set("launcher_tambahan"));
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN);
+            i.addCategory(Intent.CATEGORY_HOME);
+            for (ResolveInfo r : getPackageManager().queryIntentActivities(i, 0)) {
+                launcher.add(r.activityInfo.packageName.toLowerCase());
+            }
+        } catch (Exception e) {
+        }
+    }
+
+    void bangunLabel() {
+        labelApp.clear();
+        labelApp.addAll(cfg.set("app_nama"));
+        try {
+            PackageManager pm = getPackageManager();
+            for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+                if (appBlok.contains(ai.packageName.toLowerCase())) {
+                    CharSequence l = pm.getApplicationLabel(ai);
+                    if (l != null) labelApp.add(l.toString().trim().toLowerCase());
+                }
+            }
+        } catch (Exception e) {
+        }
+        labelWaktu = SystemClock.uptimeMillis();
+    }
+
     boolean dipantau(String p) {
         return chrome.contains(p) || play.contains(p)
                 || installer.contains(p) || pengaturan.contains(p);
@@ -93,6 +137,17 @@ public class BlokService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (cfg == null || e.getPackageName() == null) return;
         String p = e.getPackageName().toString().toLowerCase();
+
+        if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (launcher.contains(p)) {
+                if (SystemClock.uptimeMillis() - labelWaktu > 30000) {
+                    bangunLauncher();
+                    bangunLabel();
+                }
+                if (klikAppTerblokir(e)) home("klik app");
+            }
+            return;
+        }
 
         if (appBlok.contains(p)) { home("app " + p); return; }
 
@@ -113,6 +168,35 @@ public class BlokService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         if (now - lastScan >= minScanMs) proses(p);
         else jadwal(minScanMs);
+    }
+
+    boolean klikAppTerblokir(AccessibilityEvent e) {
+        List<String> kand = new ArrayList<String>();
+        for (CharSequence cs : e.getText()) {
+            if (cs != null) kand.add(cs.toString());
+        }
+        if (e.getContentDescription() != null) kand.add(e.getContentDescription().toString());
+        AccessibilityNodeInfo src = e.getSource();
+        if (src != null) {
+            tambahTeks(src, kand);
+            int cnt = Math.min(src.getChildCount(), 4);
+            for (int i = 0; i < cnt; i++) tambahTeks(src.getChild(i), kand);
+        }
+        for (String k : kand) {
+            String kk = k.trim().toLowerCase();
+            if (kk.length() == 0) continue;
+            if (labelApp.contains(kk)) return true;
+            for (String lb : labelApp) {
+                if (kk.startsWith(lb + ",")) return true;
+            }
+        }
+        return false;
+    }
+
+    void tambahTeks(AccessibilityNodeInfo n, List<String> l) {
+        if (n == null) return;
+        if (n.getText() != null) l.add(n.getText().toString());
+        if (n.getContentDescription() != null) l.add(n.getContentDescription().toString());
     }
 
     void jadwal(int ms) {
@@ -152,7 +236,8 @@ public class BlokService extends AccessibilityService {
         if (!ringan) kumpul(root, 0, s);
 
         String url = s.url != null ? s.url : s.urlCadangan;
-        int hs = (t + "#" + s.semua + "#" + s.input + "#" + url + "#" + s.tombol).hashCode();
+        int hs = (t + "#" + s.semua + "#" + s.input + "#" + url + "#" + s.tombol
+                + "#" + s.iklanAtas).hashCode();
 
         if (hs == sigTerakhir) {
             stabil++;
@@ -175,7 +260,7 @@ public class BlokService extends AccessibilityService {
 
         if (play.contains(t)) {
             logLayar(t, semua);
-            // 1. Kata terlarang diketik di kolom pencarian (termasuk awalan >= play_prefix)
+            // Kata terlarang diketik di kolom pencarian (termasuk awalan >= play_prefix)
             for (String baris : s.input.toString().split("\n")) {
                 if (baris.length() == 0) continue;
                 if (cfg.cocok("kata_store", baris)
@@ -183,16 +268,24 @@ public class BlokService extends AccessibilityService {
                     return "play pencarian: " + baris;
                 }
             }
-            // 2. Halaman detail aplikasi terlarang: tepat satu tombol Install + nama di bagian atas
-            if (playDetail && s.tombol == 1
+            // Halaman detail: satu tombol Install, nama terlarang di atas, dan bukan iklan
+            if (playDetail && s.tombol == 1 && !s.iklanAtas
                     && cfg.cocok("kata_store", s.atas.toString())) {
-                return "play detail";
+                return "play detail: " + potong(s.atas.toString(), 80);
             }
             return null;
         }
 
         if (installer.contains(t)) {
             logLayar(t, semua);
+            if (installerPaksa) {
+                if (semua.trim().length() < 5) return null;
+                boolean copot = cfg.cocok("kata_uninstall", semua);
+                boolean diri = cfg.cocok("kata_diri", semua);
+                if (copot) return diri ? "copot blokweb" : null;
+                if (diri && installerIzinUpdate) return null;
+                return "installer paksa";
+            }
             if (cfg.cocok("kata_store", semua)) return "installer kata_store";
             if (cfg.cocok("kata_proteksi", semua)) return "installer proteksi";
             return null;
@@ -205,9 +298,14 @@ public class BlokService extends AccessibilityService {
         return null;
     }
 
+    String potong(String s, int n) {
+        return s.length() > n ? s.substring(0, n) : s;
+    }
+
     void home(String alasan) {
         long now = SystemClock.uptimeMillis();
-        if (now - lastHome >= 250) {
+        boolean paksa = alasan.startsWith("app ") || alasan.startsWith("klik ");
+        if (paksa || now - lastHome >= 150) {
             lastHome = now;
             performGlobalAction(GLOBAL_ACTION_HOME);
         }
@@ -248,6 +346,16 @@ public class BlokService extends AccessibilityService {
         return null;
     }
 
+    boolean isIklan(CharSequence cs) {
+        if (cs == null) return false;
+        String x = cs.toString().trim().toLowerCase();
+        if (x.length() == 0 || x.length() > 40) return false;
+        for (String m : iklan) {
+            if (x.equals(m) || x.startsWith(m + " ")) return true;
+        }
+        return false;
+    }
+
     void kumpul(AccessibilityNodeInfo n, int d, Snap s) {
         if (n == null || d > maksDalam || s.node >= maksNode) return;
         if (!n.isVisibleToUser()) return;
@@ -261,7 +369,10 @@ public class BlokService extends AccessibilityService {
         if (txt.length() > 0) {
             s.semua.append(txt).append(" | ");
             n.getBoundsInScreen(rc);
-            if (rc.top <= tinggi * playAtas) s.atas.append(txt).append(" | ");
+            if (rc.top <= tinggi * playAtas) {
+                s.atas.append(txt).append(" | ");
+                if (playAbaikanIklan && (isIklan(t) || isIklan(c))) s.iklanAtas = true;
+            }
         }
 
         if (t != null && tombolInstall.contains(t.toString().trim().toLowerCase())) {
@@ -299,8 +410,7 @@ public class BlokService extends AccessibilityService {
 
     void logLayar(String t, String semua) {
         if (!debug) return;
-        String s = "LAYAR " + t + " :: "
-                + (semua.length() > 400 ? semua.substring(0, 400) : semua);
+        String s = "LAYAR " + t + " :: " + potong(semua, 400);
         if (s.equals(lastLayarLog)) return;
         lastLayarLog = s;
         lastHomeLog = "";

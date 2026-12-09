@@ -1,5 +1,8 @@
 
 [opsi]
+installer_paksa=true
+installer_izinkan_update=true
+play_abaikan_iklan=true
 foreground=true
 play_detail=true
 play_prefix=0.8
@@ -16,6 +19,7 @@ play_atas=0.45
 tiktok
 
 [app]
+com.blok.web
 com.zhiliaoapp.musically
 com.ss.android.ugc.trill
 com.zhiliaoapp.musically.go
@@ -100,3 +104,27 @@ tentang aplikasi ini
 [install_tombol]
 install
 instal
+
+[kata_diri]
+blokweb
+
+[kata_uninstall]
+uninstall
+mencopot
+copot pemasangan
+
+[iklan]
+sponsored
+disponsori
+sponsor
+iklan
+advertisement
+ad
+ads
+
+[app_nama]
+tor browser
+tiktok
+
+[launcher_tambahan]
+com.android.systemui
