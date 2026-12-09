@@ -1,0 +1,86 @@
+
+[opsi]
+installer_total=false
+play_atas=0.45
+
+[domain]
+tiktok
+
+[app]
+com.zhiliaoapp.musically
+com.ss.android.ugc.trill
+com.zhiliaoapp.musically.go
+org.mozilla.firefox
+org.mozilla.fenix
+org.mozilla.firefox_beta
+com.brave.browser
+com.microsoft.emmx
+com.opera.browser
+com.opera.mini.native
+com.sec.android.app.sbrowser
+com.duckduckgo.mobile.android
+com.kiwibrowser.browser
+com.vivaldi.browser
+com.ucmobile.intl
+com.android.browser
+org.torproject.torbrowser
+com.yandex.browser
+mark.via.gp
+com.apkpure.aegon
+cm.aptoide.pt
+org.fdroid.fdroid
+com.sec.android.app.samsungapps
+com.huawei.appmarket
+
+[chrome]
+com.android.chrome
+com.chrome.beta
+com.chrome.dev
+com.chrome.canary
+
+[play]
+com.android.vending
+
+[installer]
+com.google.android.packageinstaller
+com.android.packageinstaller
+
+[pengaturan]
+com.android.settings
+
+[kata_store]
+firefox
+brave
+opera
+microsoft edge
+duckduckgo
+kiwi browser
+vivaldi
+samsung internet
+uc browser
+tor browser
+yandex
+via browser
+puffin
+tiktok
+apkpure
+aptoide
+f-droid
+
+[kata_proteksi]
+blokweb
+private dns
+dns pribadi
+nextdns
+
+[kata_dns_browser]
+secure dns
+dns aman
+
+[penanda_detail]
+install
+instal
+uninstall
+copot pemasangan
+about this app
+tentang aplikasi ini
