@@ -1,5 +1,6 @@
 
 [opsi]
+debug=true
 installer_total=false
 play_atas=0.45
 
@@ -42,6 +43,9 @@ com.chrome.canary
 com.android.vending
 
 [installer]
+com.samsung.android.packageinstaller
+com.miui.packageinstaller
+com.coloros.packageinstaller
 com.google.android.packageinstaller
 com.android.packageinstaller
 
