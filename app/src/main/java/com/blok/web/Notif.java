@@ -10,7 +10,7 @@ import android.os.Build;
 import android.provider.Settings;
 
 public class Notif {
-    static final String FG = "blokweb_fg";
+    static final String FG = "blokweb_fg2";
     static final String ALERT = "blokweb_alert";
 
     static void kanal(Context c) {
@@ -18,7 +18,7 @@ public class Notif {
             NotificationManager nm =
                 (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             nm.createNotificationChannel(
-                new NotificationChannel(FG, "BlokWeb berjalan", NotificationManager.IMPORTANCE_LOW));
+                new NotificationChannel(FG, "BlokWeb berjalan", NotificationManager.IMPORTANCE_MIN));
             nm.createNotificationChannel(
                 new NotificationChannel(ALERT, "BlokWeb peringatan", NotificationManager.IMPORTANCE_DEFAULT));
         }

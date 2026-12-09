@@ -1,5 +1,8 @@
 
 [opsi]
+foreground=true
+play_detail=true
+play_prefix=0.8
 poll_ms=120
 min_scan_ms=40
 stabil_maks=20
@@ -93,3 +96,7 @@ uninstall
 copot pemasangan
 about this app
 tentang aplikasi ini
+
+[install_tombol]
+install
+instal

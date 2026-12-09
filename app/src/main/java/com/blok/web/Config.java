@@ -64,6 +64,23 @@ public class Config {
         return false;
     }
 
+    // true jika teks yang diketik adalah awalan kata terlarang dengan panjang >= rasio
+    boolean awalan(String sec, String teks, double rasio) {
+        String q = teks.trim();
+        if (q.isEmpty()) return false;
+        String[] tok = q.split("\\s+");
+        for (String k : list(sec)) {
+            int min = Math.max(3, (int) Math.ceil(k.length() * rasio));
+            for (int i = 0; i < tok.length; i++) {
+                StringBuilder sb = new StringBuilder(tok[i]);
+                for (int j = i + 1; j < tok.length; j++) sb.append(' ').append(tok[j]);
+                String s = sb.toString();
+                if (s.length() >= min && k.startsWith(s)) return true;
+            }
+        }
+        return false;
+    }
+
     boolean bool(String k, boolean d) {
         String v = opsi.get(k);
         return v == null ? d : v.equalsIgnoreCase("true");
