@@ -29,14 +29,13 @@ public class BlokService extends AccessibilityService {
         String urlCadangan = null;
         int node = 0;
         int tombol = 0;
-        int nav = 0;
         boolean iklanAtas = false;
     }
 
     public static volatile boolean hidup = false;
 
     Config cfg;
-    Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall, iklan, playNav;
+    Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall, iklan;
     Set<String> launcher = new HashSet<String>();
     Set<String> labelApp = new HashSet<String>();
     long labelWaktu = 0;
@@ -74,18 +73,16 @@ public class BlokService extends AccessibilityService {
                             String p = r.getPackageName().toString().toLowerCase();
                             if (appBlok.contains(p)) {
                                 home("app " + p);
-                            } else if (installer.contains(p)) {
-                                if (installerTotal) {
-                                    home("installer total");
-                                } else if (!polling) {
-                                    if (!p.equals(target)) {
-                                        target = p;
-                                        sigTerakhir = 0;
-                                        stabil = 0;
-                                        luar = 0;
-                                    }
-                                    proses(p);
+                            } else if (installer.contains(p) && installerTotal) {
+                                home("installer total");
+                            } else if ((installer.contains(p) || chrome.contains(p)) && !polling) {
+                                if (!p.equals(target)) {
+                                    target = p;
+                                    sigTerakhir = 0;
+                                    stabil = 0;
+                                    luar = 0;
                                 }
+                                proses(p);
                             }
                         }
                     }
@@ -106,7 +103,6 @@ public class BlokService extends AccessibilityService {
         pengaturan = cfg.set("pengaturan");
         tombolInstall = cfg.set("install_tombol");
         iklan = cfg.set("iklan");
-        playNav = cfg.set("play_nav");
         installerTotal = cfg.bool("installer_total", false);
         installerPaksa = cfg.bool("installer_paksa", true);
         installerIzinUpdate = cfg.bool("installer_izinkan_update", true);
@@ -130,7 +126,7 @@ public class BlokService extends AccessibilityService {
         hidup = true;
         try {
             Notif.kanal(this);
-            if (cfg.bool("foreground", true)) {
+            if (cfg.bool("foreground", false)) {
                 startForeground(1, Notif.buat(this, "BlokWeb aktif", false, Notif.FG));
             }
             ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(2);
@@ -287,7 +283,7 @@ public class BlokService extends AccessibilityService {
 
         String url = s.url != null ? s.url : s.urlCadangan;
         int hs = (t + "#" + s.semua + "#" + s.input + "#" + url + "#" + s.tombol
-                + "#" + s.nav + "#" + s.iklanAtas).hashCode();
+                + "#" + s.iklanAtas).hashCode();
 
         boolean selalu = installer.contains(t);
 
@@ -313,7 +309,7 @@ public class BlokService extends AccessibilityService {
 
         if (play.contains(t)) {
             logLayar(t, semua);
-       
+            // Kata terlarang diketik di kolom pencarian (termasuk awalan >= play_prefix)
             for (String baris : s.input.toString().split("\n")) {
                 if (baris.length() == 0) continue;
                 if (cfg.cocok("kata_store", baris)
@@ -321,11 +317,10 @@ public class BlokService extends AccessibilityService {
                     return "play pencarian: " + baris;
                 }
             }
-       
-            boolean halamanDaftar = s.nav >= 3;
-            if (playDetail && !halamanDaftar && s.tombol == 1 && !s.iklanAtas
+            // Halaman detail: satu tombol Install, nama terlarang di bagian atas, bukan iklan
+            if (playDetail && s.tombol == 1 && !s.iklanAtas
                     && cfg.cocok("kata_store", s.atas.toString())) {
-                return "play detail (tombol=1 nav=" + s.nav + "): " + potong(s.atas.toString(), 80);
+                return "play detail: " + potong(s.atas.toString(), 80);
             }
             return null;
         }
@@ -432,10 +427,6 @@ public class BlokService extends AccessibilityService {
         if (t != null && tombolInstall.contains(t.toString().trim().toLowerCase())) {
             s.tombol++;
         }
-
-        String ts = t == null ? "" : t.toString().trim().toLowerCase();
-        String cs = c == null ? "" : c.toString().trim().toLowerCase();
-        if (playNav.contains(ts) || playNav.contains(cs)) s.nav++;
 
         CharSequence cls = n.getClassName();
         if (t != null && cls != null && cls.toString().contains("EditText")) {
