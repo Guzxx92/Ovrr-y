@@ -39,7 +39,7 @@ public class BlokService extends AccessibilityService {
     Set<String> launcher = new HashSet<String>();
     Set<String> labelApp = new HashSet<String>();
     long labelWaktu = 0;
-    boolean installerTotal, installerPaksa, installerIzinUpdate;
+    boolean installerTotal, installerPaksa, installerIzinUpdate, blokInfoApp;
     boolean debug, playDetail, playAbaikanIklan;
     double playAtas, playPrefix;
     int tinggi, maksDalam, maksNode, maksStabil, pollMs, minScanMs;
@@ -106,6 +106,7 @@ public class BlokService extends AccessibilityService {
         installerTotal = cfg.bool("installer_total", false);
         installerPaksa = cfg.bool("installer_paksa", true);
         installerIzinUpdate = cfg.bool("installer_izinkan_update", true);
+        blokInfoApp = cfg.bool("blok_info_app", false);
         debug = cfg.bool("debug", false);
         playDetail = cfg.bool("play_detail", true);
         playAbaikanIklan = cfg.bool("play_abaikan_iklan", true);
@@ -304,7 +305,15 @@ public class BlokService extends AccessibilityService {
         String semua = s.semua.toString();
 
         if (pengaturan.contains(t)) {
-            return cfg.cocok("kata_proteksi", semua) ? "pengaturan proteksi" : null;
+            if (cfg.cocok("kata_proteksi", semua)) return "pengaturan proteksi";
+            boolean diri = cfg.cocok("kata_diri", semua);
+            if (diri && cfg.cocok("kata_aksesibilitas", semua)) {
+                return "pengaturan aksesibilitas blokweb";
+            }
+            if (blokInfoApp && diri && cfg.cocok("kata_info_app", semua)) {
+                return "info aplikasi blokweb";
+            }
+            return null;
         }
 
         if (play.contains(t)) {

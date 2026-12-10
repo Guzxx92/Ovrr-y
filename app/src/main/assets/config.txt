@@ -1,5 +1,6 @@
 
 [opsi]
+blok_info_app=false
 installer_poll_ms=300
 ronda_ms=600
 installer_poll_ms=300
@@ -23,7 +24,6 @@ play_atas=0.45
 tiktok
 
 [app]
-com.blok.web
 com.zhiliaoapp.musically
 com.ss.android.ugc.trill
 com.zhiliaoapp.musically.go
@@ -88,7 +88,7 @@ aptoide
 f-droid
 
 [kata_proteksi]
-blokweb
+penjaga blokweb
 private dns
 dns pribadi
 nextdns
@@ -160,3 +160,17 @@ buku
 books
 anda
 you
+
+[kata_aksesibilitas]
+aksesibilitas
+accessibility
+gunakan layanan
+use service
+
+[kata_info_app]
+force stop
+paksa berhenti
+hentikan paksa
+uninstall
+uninstal
+copot pemasangan
