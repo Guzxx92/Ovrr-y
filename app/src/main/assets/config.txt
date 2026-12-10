@@ -118,13 +118,18 @@ mencopot
 copot pemasangan
 
 [iklan]
-bersponsor
+Bersponsor
 bersponsor
 sponsored
+Sponsored
 disponsori
+Disponsori
 sponsor
+Sponsor
 iklan
+Iklan
 advertisement
+Advertisement
 ad
 ads
 
@@ -135,20 +140,6 @@ tiktok
 [launcher_tambahan]
 com.android.systemui
 
-# Tab bawah Play Store. Jika >= 3 tab ini terlihat, layar dianggap halaman daftar (bukan detail)
-[play_nav]
-game
-games
-aplikasi
-apps
-telusuri
-search
-buku
-books
-anda
-you
-
-# Tab bawah Play Store. Jika >= 3 tab ini terlihat, layar dianggap halaman daftar (bukan detail)
 [play_nav]
 game
 games
