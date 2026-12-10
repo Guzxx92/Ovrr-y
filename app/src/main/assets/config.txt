@@ -1,5 +1,9 @@
 
 [opsi]
+installer_poll_ms=300
+ronda_ms=600
+installer_poll_ms=300
+ronda_ms=600
 installer_paksa=true
 installer_izinkan_update=true
 play_abaikan_iklan=true
@@ -114,6 +118,8 @@ mencopot
 copot pemasangan
 
 [iklan]
+bersponsor
+bersponsor
 sponsored
 disponsori
 sponsor
@@ -128,3 +134,29 @@ tiktok
 
 [launcher_tambahan]
 com.android.systemui
+
+# Tab bawah Play Store. Jika >= 3 tab ini terlihat, layar dianggap halaman daftar (bukan detail)
+[play_nav]
+game
+games
+aplikasi
+apps
+telusuri
+search
+buku
+books
+anda
+you
+
+# Tab bawah Play Store. Jika >= 3 tab ini terlihat, layar dianggap halaman daftar (bukan detail)
+[play_nav]
+game
+games
+aplikasi
+apps
+telusuri
+search
+buku
+books
+anda
+you

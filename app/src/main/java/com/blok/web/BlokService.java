@@ -9,6 +9,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -28,13 +29,14 @@ public class BlokService extends AccessibilityService {
         String urlCadangan = null;
         int node = 0;
         int tombol = 0;
+        int nav = 0;
         boolean iklanAtas = false;
     }
 
     public static volatile boolean hidup = false;
 
     Config cfg;
-    Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall, iklan;
+    Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall, iklan, playNav;
     Set<String> launcher = new HashSet<String>();
     Set<String> labelApp = new HashSet<String>();
     long labelWaktu = 0;
@@ -42,6 +44,7 @@ public class BlokService extends AccessibilityService {
     boolean debug, playDetail, playAbaikanIklan;
     double playAtas, playPrefix;
     int tinggi, maksDalam, maksNode, maksStabil, pollMs, minScanMs;
+    int installerPollMs, rondaMs;
 
     final Handler h = new Handler(Looper.getMainLooper());
     final Rect rc = new Rect();
@@ -49,13 +52,47 @@ public class BlokService extends AccessibilityService {
     String target = "";
     int sigTerakhir = 0, stabil = 0, luar = 0;
     long lastScan = 0, lastHome = 0;
-    String lastLayarLog = "", lastHomeLog = "";
+    String lastLayarLog = "", lastHomeLog = "", lastKlikLog = "";
 
     final Runnable cek = new Runnable() {
         @Override
         public void run() {
             polling = false;
             if (cfg != null && target.length() > 0) proses(target);
+        }
+    };
+
+    final Runnable ronda = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                if (cfg != null) {
+                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                    if (pm == null || pm.isInteractive()) {
+                        AccessibilityNodeInfo r = getRootInActiveWindow();
+                        if (r != null && r.getPackageName() != null) {
+                            String p = r.getPackageName().toString().toLowerCase();
+                            if (appBlok.contains(p)) {
+                                home("app " + p);
+                            } else if (installer.contains(p)) {
+                                if (installerTotal) {
+                                    home("installer total");
+                                } else if (!polling) {
+                                    if (!p.equals(target)) {
+                                        target = p;
+                                        sigTerakhir = 0;
+                                        stabil = 0;
+                                        luar = 0;
+                                    }
+                                    proses(p);
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception e) {
+            }
+            if (rondaMs > 0) h.postDelayed(this, rondaMs);
         }
     };
 
@@ -69,6 +106,7 @@ public class BlokService extends AccessibilityService {
         pengaturan = cfg.set("pengaturan");
         tombolInstall = cfg.set("install_tombol");
         iklan = cfg.set("iklan");
+        playNav = cfg.set("play_nav");
         installerTotal = cfg.bool("installer_total", false);
         installerPaksa = cfg.bool("installer_paksa", true);
         installerIzinUpdate = cfg.bool("installer_izinkan_update", true);
@@ -82,6 +120,8 @@ public class BlokService extends AccessibilityService {
         maksStabil = (int) cfg.angka("stabil_maks", 20);
         maksDalam = (int) cfg.angka("maks_kedalaman", 16);
         maksNode = (int) cfg.angka("maks_node", 250);
+        installerPollMs = (int) cfg.angka("installer_poll_ms", 300);
+        rondaMs = (int) cfg.angka("ronda_ms", 600);
         tinggi = getResources().getDisplayMetrics().heightPixels;
 
         bangunLauncher();
@@ -97,6 +137,9 @@ public class BlokService extends AccessibilityService {
             Watchdog.jadwal(this);
         } catch (Exception e) {
         }
+
+        h.removeCallbacks(ronda);
+        if (rondaMs > 0) h.postDelayed(ronda, rondaMs);
     }
 
     void bangunLauncher() {
@@ -182,6 +225,13 @@ public class BlokService extends AccessibilityService {
             int cnt = Math.min(src.getChildCount(), 4);
             for (int i = 0; i < cnt; i++) tambahTeks(src.getChild(i), kand);
         }
+        if (debug) {
+            String lg = "KLIK " + e.getPackageName() + " :: " + kand;
+            if (!lg.equals(lastKlikLog)) {
+                lastKlikLog = lg;
+                tulis(lg);
+            }
+        }
         for (String k : kand) {
             String kk = k.trim().toLowerCase();
             if (kk.length() == 0) continue;
@@ -237,9 +287,11 @@ public class BlokService extends AccessibilityService {
 
         String url = s.url != null ? s.url : s.urlCadangan;
         int hs = (t + "#" + s.semua + "#" + s.input + "#" + url + "#" + s.tombol
-                + "#" + s.iklanAtas).hashCode();
+                + "#" + s.nav + "#" + s.iklanAtas).hashCode();
 
-        if (hs == sigTerakhir) {
+        boolean selalu = installer.contains(t);
+
+        if (!selalu && hs == sigTerakhir) {
             stabil++;
         } else {
             sigTerakhir = hs;
@@ -248,7 +300,8 @@ public class BlokService extends AccessibilityService {
             if (alasan != null) { home(alasan); return; }
         }
 
-        if (stabil < maksStabil) jadwal(pollMs);
+        if (selalu) jadwal(installerPollMs);
+        else if (stabil < maksStabil) jadwal(pollMs);
     }
 
     String evaluasi(String t, Snap s, String url) {
@@ -260,7 +313,7 @@ public class BlokService extends AccessibilityService {
 
         if (play.contains(t)) {
             logLayar(t, semua);
-            // Kata terlarang diketik di kolom pencarian (termasuk awalan >= play_prefix)
+       
             for (String baris : s.input.toString().split("\n")) {
                 if (baris.length() == 0) continue;
                 if (cfg.cocok("kata_store", baris)
@@ -268,10 +321,11 @@ public class BlokService extends AccessibilityService {
                     return "play pencarian: " + baris;
                 }
             }
-            // Halaman detail: satu tombol Install, nama terlarang di atas, dan bukan iklan
-            if (playDetail && s.tombol == 1 && !s.iklanAtas
+       
+            boolean halamanDaftar = s.nav >= 3;
+            if (playDetail && !halamanDaftar && s.tombol == 1 && !s.iklanAtas
                     && cfg.cocok("kata_store", s.atas.toString())) {
-                return "play detail: " + potong(s.atas.toString(), 80);
+                return "play detail (tombol=1 nav=" + s.nav + "): " + potong(s.atas.toString(), 80);
             }
             return null;
         }
@@ -379,6 +433,10 @@ public class BlokService extends AccessibilityService {
             s.tombol++;
         }
 
+        String ts = t == null ? "" : t.toString().trim().toLowerCase();
+        String cs = c == null ? "" : c.toString().trim().toLowerCase();
+        if (playNav.contains(ts) || playNav.contains(cs)) s.nav++;
+
         CharSequence cls = n.getClassName();
         if (t != null && cls != null && cls.toString().contains("EditText")) {
             s.input.append(t.toString().toLowerCase()).append('\n');
@@ -436,12 +494,16 @@ public class BlokService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent i) {
         hidup = false;
+        h.removeCallbacks(ronda);
+        h.removeCallbacks(cek);
         return super.onUnbind(i);
     }
 
     @Override
     public void onDestroy() {
         hidup = false;
+        h.removeCallbacks(ronda);
+        h.removeCallbacks(cek);
         super.onDestroy();
     }
 }
