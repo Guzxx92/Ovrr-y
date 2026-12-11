@@ -261,7 +261,6 @@ vidmoly.to
 # --------____------_____------_____-----
 
 [app]
-com.android.vpndialogs
 com.cloudflare.onedotonedotonedotone
 com.wireguard.android
 net.openvpn.openvpn
@@ -402,6 +401,7 @@ instal
 blokweb
 
 [kata_uninstall]
+uninstal
 uninstall
 mencopot
 copot pemasangan
@@ -486,3 +486,11 @@ uninstal
 copot pemasangan
 
 [vpn_aman]
+
+[kata_vpn_notif]
+vpn diaktifkan
+vpn is activated
+vpn activated
+
+[shade_paket]
+com.android.systemui

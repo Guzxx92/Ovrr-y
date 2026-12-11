@@ -41,7 +41,7 @@ public class BlokService extends AccessibilityService {
 
     Config cfg;
     Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall, iklan;
-    Set<String> vpnPaket, tombolOk;
+    Set<String> vpnPaket, tombolOk, shadePaket;
     Set<String> launcher = new HashSet<String>();
     Set<String> labelApp = new HashSet<String>();
     long labelWaktu = 0;
@@ -59,6 +59,8 @@ public class BlokService extends AccessibilityService {
     AccessibilityNodeInfo curRoot = null;
     ConnectivityManager cm;
     ConnectivityManager.NetworkCallback vpnCb;
+    boolean vpnTertunda = false, shadeAktif = false;
+    long shadeMulai = 0;
 
     final Handler h = new Handler(Looper.getMainLooper());
     final Rect rc = new Rect();
@@ -84,10 +86,11 @@ public class BlokService extends AccessibilityService {
                     PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                     if (pm == null || pm.isInteractive()) {
                         tickCopot();
+                        if (vpnTertunda && !shadeAktif) mulaiShade();
                         AccessibilityNodeInfo r = getRootInActiveWindow();
                         if (r != null && r.getPackageName() != null) {
                             String p = r.getPackageName().toString().toLowerCase();
-                            if (appBlok.contains(p)) {
+                            if (appBlok.contains(p) && !vpnPaket.contains(p)) {
                                 home("app " + p);
                             } else if (installer.contains(p) && installerTotal && sedangCopot == null) {
                                 home("installer total");
@@ -122,6 +125,7 @@ public class BlokService extends AccessibilityService {
         iklan = cfg.set("iklan");
         vpnPaket = cfg.set("vpn_paket");
         tombolOk = cfg.set("tombol_ok");
+        shadePaket = cfg.set("shade_paket");
         installerTotal = cfg.bool("installer_total", false);
         installerPaksa = cfg.bool("installer_paksa", true);
         installerIzinUpdate = cfg.bool("installer_izinkan_update", true);
@@ -197,7 +201,7 @@ public class BlokService extends AccessibilityService {
         vpnCb = null;
     }
 
-    // Aplikasi non-sistem yang mendeklarasikan VpnService (package -> label huruf kecil)
+    // Aplikasi pemasangan pengguna (/data/app, bukan sistem) yang mendeklarasikan VpnService
     Map<String, String> petaVpn() {
         Map<String, String> m = new HashMap<String, String>();
         try {
@@ -210,7 +214,9 @@ public class BlokService extends AccessibilityService {
                 if (pkg.equals(getPackageName()) || aman.contains(pkg.toLowerCase())) continue;
                 try {
                     ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                    if ((ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0) continue;
+                    int sis = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
+                    if ((ai.flags & sis) != 0) continue;
+                    if (ai.sourceDir == null || !ai.sourceDir.startsWith("/data/")) continue;
                     CharSequence lb = pm.getApplicationLabel(ai);
                     m.put(pkg, lb == null ? "" : lb.toString().trim().toLowerCase());
                 } catch (Exception e) {
@@ -222,25 +228,140 @@ public class BlokService extends AccessibilityService {
     }
 
     void antri(String pkg, String label) {
-        if (pkg.equals(sedangCopot) || antrianCopot.contains(pkg)) return;
+        if (pkg == null || pkg.equals(sedangCopot) || antrianCopot.contains(pkg)) return;
         antrianCopot.add(pkg);
-        labelCopot.put(pkg, label);
+        labelCopot.put(pkg, label == null ? "" : label);
+        if (debug) tulis("ANTRI copot: " + pkg + " (" + label + ")");
     }
 
     void vpnTerdeteksi() {
         if (cfg == null || !vpnUninstall) return;
-        for (Map.Entry<String, String> e : petaVpn().entrySet()) {
-            antri(e.getKey(), e.getValue());
-        }
-        if (debug) tulis("VPN aktif, antrean copot: " + antrianCopot);
-        tickCopot();
+        if (debug) tulis("VPN aktif");
+        vpnTertunda = true;
     }
 
+    // Dialog izin VPN: cari aplikasi peminta lewat labelnya
     void tandaiVpnDariTeks(String semua) {
         for (Map.Entry<String, String> e : petaVpn().entrySet()) {
             String lb = e.getValue();
             if (lb.length() >= 3 && semua.contains(lb)) antri(e.getKey(), lb);
         }
+    }
+
+    // Buka panel notifikasi, baca notifikasi kunci VPN, cari nama aplikasinya
+    void mulaiShade() {
+        vpnTertunda = false;
+        shadeAktif = true;
+        shadeMulai = SystemClock.uptimeMillis();
+        performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+        h.removeCallbacks(shadeCek);
+        h.postDelayed(shadeCek, 400);
+    }
+
+    final Runnable shadeCek = new Runnable() {
+        @Override
+        public void run() {
+            if (!shadeAktif) return;
+            long now = SystemClock.uptimeMillis();
+            try {
+                AccessibilityNodeInfo r = getRootInActiveWindow();
+                if (r != null && r.getPackageName() != null
+                        && shadePaket.contains(r.getPackageName().toString().toLowerCase())) {
+                    StringBuilder sb = new StringBuilder();
+                    kumpulTeks(r, 0, sb);
+                    String teks = sb.toString();
+                    String nama = namaSesi(teks);
+                    if (nama != null) {
+                        String pkg = cocokkanVpn(nama);
+                        if (debug) tulis("SHADE sesi: " + nama + " -> " + pkg);
+                        if (pkg != null) antri(pkg, petaVpn().get(pkg));
+                        selesaiShade(true);
+                        return;
+                    }
+                    if (now - shadeMulai > 3500) {
+                        if (debug) tulis("SHADE tidak ketemu: " + potong(teks, 400));
+                        selesaiShade(true);
+                        return;
+                    }
+                } else if (now - shadeMulai > 3500) {
+                    if (debug) tulis("SHADE tidak terbuka");
+                    selesaiShade(false);
+                    return;
+                }
+            } catch (Exception e) {
+                selesaiShade(false);
+                return;
+            }
+            h.postDelayed(this, 250);
+        }
+    };
+
+    void selesaiShade(boolean tutup) {
+        shadeAktif = false;
+        h.removeCallbacks(shadeCek);
+        if (tutup) performGlobalAction(GLOBAL_ACTION_BACK);
+    }
+
+    void kumpulTeks(AccessibilityNodeInfo n, int d, StringBuilder sb) {
+        if (n == null || d > 25 || sb.length() > 6000) return;
+        if (!n.isVisibleToUser()) return;
+        CharSequence t = n.getText();
+        CharSequence c = n.getContentDescription();
+        if (t != null && t.length() > 0) sb.append(t.toString().toLowerCase()).append(" | ");
+        if (c != null && c.length() > 0) sb.append(c.toString().toLowerCase()).append(" | ");
+        int cnt = n.getChildCount();
+        for (int i = 0; i < cnt; i++) kumpulTeks(n.getChild(i), d + 1, sb);
+    }
+
+    String namaSesi(String teks) {
+        int base = -1;
+        for (String k : cfg.list("kata_vpn_notif")) {
+            int i = teks.indexOf(k);
+            if (i >= 0 && (base < 0 || i < base)) base = i;
+        }
+        if (base < 0) return null;
+        String seg = teks.substring(base, Math.min(teks.length(), base + 250));
+        String[] frasa = {"tersambung dengan", "connected to", "connected with",
+                "diaktifkan oleh", "activated by"};
+        int mulai = -1;
+        for (String f : frasa) {
+            int i = seg.indexOf(f);
+            if (i >= 0) {
+                int e = i + f.length();
+                if (mulai < 0 || e < mulai) mulai = e;
+            }
+        }
+        if (mulai < 0) return seg;
+        return seg.substring(mulai, Math.min(seg.length(), mulai + 80));
+    }
+
+    String kutip(String s) {
+        int a = -1;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\u201c' || c == '\u201d') {
+                if (a < 0) a = i;
+                else return s.substring(a + 1, i).trim();
+            }
+        }
+        return null;
+    }
+
+    String cocokkanVpn(String nama) {
+        String sesi = kutip(nama);
+        String best = null;
+        int bl = 0;
+        for (Map.Entry<String, String> e : petaVpn().entrySet()) {
+            String lb = e.getValue();
+            if (lb.length() < 3) continue;
+            boolean cocok = nama.contains(lb)
+                    || (sesi != null && sesi.length() >= 4 && lb.contains(sesi));
+            if (cocok && lb.length() > bl) {
+                best = e.getKey();
+                bl = lb.length();
+            }
+        }
+        return best;
     }
 
     boolean terpasang(String pkg) {
@@ -263,7 +384,7 @@ public class BlokService extends AccessibilityService {
                 return;
             }
         }
-        if (!antrianCopot.isEmpty()) {
+        if (!antrianCopot.isEmpty() && !shadeAktif) {
             sedangCopot = antrianCopot.poll();
             copotMulai = now;
             try {
@@ -360,7 +481,7 @@ public class BlokService extends AccessibilityService {
             return;
         }
 
-        if (appBlok.contains(p)) { home("app " + p); return; }
+        if (appBlok.contains(p) && !vpnPaket.contains(p)) { home("app " + p); return; }
 
         if (!dipantau(p)) {
             if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) reset();
@@ -696,6 +817,7 @@ public class BlokService extends AccessibilityService {
         hidup = false;
         h.removeCallbacks(ronda);
         h.removeCallbacks(cek);
+        h.removeCallbacks(shadeCek);
         lepasVpnCallback();
         return super.onUnbind(i);
     }
@@ -705,6 +827,7 @@ public class BlokService extends AccessibilityService {
         hidup = false;
         h.removeCallbacks(ronda);
         h.removeCallbacks(cek);
+        h.removeCallbacks(shadeCek);
         lepasVpnCallback();
         super.onDestroy();
     }
