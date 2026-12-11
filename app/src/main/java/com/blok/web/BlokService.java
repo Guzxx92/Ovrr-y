@@ -50,7 +50,8 @@ public class BlokService extends AccessibilityService {
     boolean debug, playDetail, playAbaikanIklan;
     double playAtas, playPrefix;
     int tinggi, maksDalam, maksNode, maksStabil, pollMs, minScanMs;
-    int installerPollMs, rondaMs;
+    int installerPollMs, rondaMs, copotMaks;
+    long copotTimeout;
 
     final ArrayDeque<String> antrianCopot = new ArrayDeque<String>();
     final Map<String, String> labelCopot = new HashMap<String, String>();
@@ -58,6 +59,7 @@ public class BlokService extends AccessibilityService {
     String sedangCopot = null;
     long copotMulai = 0, copotTunggu = 0, lastBack = 0;
     boolean copotTerlihat = false;
+    String lastDepanCopot = "";
     AccessibilityNodeInfo curRoot = null;
     ConnectivityManager cm;
     ConnectivityManager.NetworkCallback vpnCb;
@@ -88,7 +90,13 @@ public class BlokService extends AccessibilityService {
                     PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                     if (pm == null || pm.isInteractive()) {
                         tickCopot();
-                        if (vpnTertunda && !shadeAktif) mulaiShade();
+                        if (vpnTertunda && !shadeAktif) {
+                            if (sedangCopot != null || !antrianCopot.isEmpty()) {
+                                vpnTertunda = false;
+                            } else {
+                                mulaiShade();
+                            }
+                        }
                         AccessibilityNodeInfo r = getRootInActiveWindow();
                         if (r != null && r.getPackageName() != null) {
                             String p = r.getPackageName().toString().toLowerCase();
@@ -146,6 +154,8 @@ public class BlokService extends AccessibilityService {
         maksNode = (int) cfg.angka("maks_node", 250);
         installerPollMs = (int) cfg.angka("installer_poll_ms", 300);
         rondaMs = (int) cfg.angka("ronda_ms", 600);
+        copotTimeout = (long) cfg.angka("copot_timeout_ms", 15000);
+        copotMaks = (int) cfg.angka("copot_maks", 5);
         tinggi = getResources().getDisplayMetrics().heightPixels;
 
         bangunLauncher();
@@ -298,7 +308,15 @@ public class BlokService extends AccessibilityService {
     void selesaiShade(boolean tutup) {
         shadeAktif = false;
         h.removeCallbacks(shadeCek);
-        if (tutup) performGlobalAction(GLOBAL_ACTION_BACK);
+        if (!tutup) return;
+        try {
+            AccessibilityNodeInfo r = getRootInActiveWindow();
+            if (r != null && r.getPackageName() != null
+                    && shadePaket.contains(r.getPackageName().toString().toLowerCase())) {
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            }
+        } catch (Exception e) {
+        }
     }
 
     void kumpulTeks(AccessibilityNodeInfo n, int d, StringBuilder sb) {
@@ -372,13 +390,27 @@ public class BlokService extends AccessibilityService {
         }
     }
 
+    void logDepanCopot() {
+        try {
+            AccessibilityNodeInfo fr = getRootInActiveWindow();
+            String dp = (fr != null && fr.getPackageName() != null)
+                    ? fr.getPackageName().toString() : "?";
+            if (!dp.equals(lastDepanCopot)) {
+                lastDepanCopot = dp;
+                tulis("COPOT depan: " + dp);
+            }
+        } catch (Exception e) {
+        }
+    }
+
     void tickCopot() {
         if (!vpnUninstall) return;
         long now = SystemClock.uptimeMillis();
 
         if (sedangCopot != null) {
             boolean selesai = !terpasang(sedangCopot);
-            boolean habis = now - copotMulai > 25000;
+            boolean habis = now - copotMulai > copotTimeout;
+            if (debug && !selesai) logDepanCopot();
             if (!selesai && !habis) return;
             String pkg = sedangCopot;
             sedangCopot = null;
@@ -392,7 +424,7 @@ public class BlokService extends AccessibilityService {
                 int c = percobaan.containsKey(pkg) ? percobaan.get(pkg) : 0;
                 c++;
                 percobaan.put(pkg, c);
-                if (c < 3) antri(pkg, labelCopot.get(pkg));
+                if (c < copotMaks) antri(pkg, labelCopot.get(pkg));
             }
         }
 
@@ -412,26 +444,28 @@ public class BlokService extends AccessibilityService {
         sedangCopot = antrianCopot.poll();
         copotMulai = now;
         copotTerlihat = false;
+        lastDepanCopot = "";
         int c = percobaan.containsKey(sedangCopot) ? percobaan.get(sedangCopot) : 0;
-        String aksi = (c % 2 == 0) ? Intent.ACTION_DELETE : Intent.ACTION_UNINSTALL_PACKAGE;
+        int v = c % 3;
         try {
-            Intent i = new Intent(aksi, Uri.parse("package:" + sedangCopot));
+            Uri uri = Uri.parse("package:" + sedangCopot);
+            Intent i;
+            if (v == 2) {
+                i = new Intent(Intent.ACTION_UNINSTALL_PACKAGE, uri);
+                i.setClassName("com.google.android.packageinstaller",
+                        "com.android.packageinstaller.UninstallerActivity");
+            } else {
+                i = new Intent(v == 0 ? Intent.ACTION_UNINSTALL_PACKAGE : Intent.ACTION_DELETE, uri);
+            }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(i);
             if (debug) {
-                String dep = "?";
-                try {
-                    AccessibilityNodeInfo fr = getRootInActiveWindow();
-                    if (fr != null && fr.getPackageName() != null) {
-                        dep = fr.getPackageName().toString();
-                    }
-                } catch (Exception e) {
-                }
-                tulis("COPOT mulai: " + sedangCopot + " aksi=" + aksi + " depan=" + dep);
+                tulis("COPOT mulai: " + sedangCopot + " cara=" + v + " percobaan=" + (c + 1));
             }
         } catch (Exception e) {
             if (debug) tulis("COPOT gagal mulai: " + e);
             sedangCopot = null;
+            percobaan.put(labelCopot.containsKey("x") ? "x" : "x", 0);
         }
     }
 
@@ -667,7 +701,6 @@ public class BlokService extends AccessibilityService {
 
         if (play.contains(t)) {
             logLayar(t, semua);
-      
             for (String baris : s.input.toString().split("\n")) {
                 if (baris.length() == 0) continue;
                 if (cfg.cocok("kata_store", baris)
@@ -675,7 +708,6 @@ public class BlokService extends AccessibilityService {
                     return "play pencarian: " + baris;
                 }
             }
-            
             if (playDetail && s.tombol == 1 && !s.iklanAtas
                     && cfg.cocok("kata_store", s.atas.toString())) {
                 return "play detail: " + potong(s.atas.toString(), 80);
@@ -686,8 +718,7 @@ public class BlokService extends AccessibilityService {
         if (installer.contains(t)) {
             logLayar(t, semua);
             if (sedangCopot != null) copotTerlihat = true;
-        
-            if (sedangCopot != null && SystemClock.uptimeMillis() - copotMulai < 25000
+            if (sedangCopot != null && SystemClock.uptimeMillis() - copotMulai < copotTimeout
                     && cfg.cocok("kata_uninstall", semua)) {
                 String lb = labelCopot.get(sedangCopot);
                 if (lb != null && lb.length() > 0 && semua.contains(lb)) {

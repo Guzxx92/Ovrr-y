@@ -1,6 +1,8 @@
 # --------____------_____------_____-----
 
 [opsi]
+copot_timeout_ms=15000
+copot_maks=5
 vpn_blok=true
 vpn_uninstall=true
 blok_vpn=true
@@ -276,9 +278,6 @@ com.nordvpn.android
 com.surfshark.vpnclient.android
 org.torproject.android
 app.intra
-com.zhiliaoapp.musically
-com.ss.android.ugc.trill
-com.zhiliaoapp.musically.go
 org.mozilla.firefox
 org.mozilla.fenix
 org.mozilla.firefox_beta
