@@ -54,8 +54,10 @@ public class BlokService extends AccessibilityService {
 
     final ArrayDeque<String> antrianCopot = new ArrayDeque<String>();
     final Map<String, String> labelCopot = new HashMap<String, String>();
+    final Map<String, Integer> percobaan = new HashMap<String, Integer>();
     String sedangCopot = null;
-    long copotMulai = 0, lastBack = 0;
+    long copotMulai = 0, copotTunggu = 0, lastBack = 0;
+    boolean copotTerlihat = false;
     AccessibilityNodeInfo curRoot = null;
     ConnectivityManager cm;
     ConnectivityManager.NetworkCallback vpnCb;
@@ -201,7 +203,6 @@ public class BlokService extends AccessibilityService {
         vpnCb = null;
     }
 
-    // Aplikasi pemasangan pengguna (/data/app, bukan sistem) yang mendeklarasikan VpnService
     Map<String, String> petaVpn() {
         Map<String, String> m = new HashMap<String, String>();
         try {
@@ -240,7 +241,6 @@ public class BlokService extends AccessibilityService {
         vpnTertunda = true;
     }
 
-    // Dialog izin VPN: cari aplikasi peminta lewat labelnya
     void tandaiVpnDariTeks(String semua) {
         for (Map.Entry<String, String> e : petaVpn().entrySet()) {
             String lb = e.getValue();
@@ -248,7 +248,6 @@ public class BlokService extends AccessibilityService {
         }
     }
 
-    // Buka panel notifikasi, baca notifikasi kunci VPN, cari nama aplikasinya
     void mulaiShade() {
         vpnTertunda = false;
         shadeAktif = true;
@@ -376,25 +375,63 @@ public class BlokService extends AccessibilityService {
     void tickCopot() {
         if (!vpnUninstall) return;
         long now = SystemClock.uptimeMillis();
+
         if (sedangCopot != null) {
-            if (!terpasang(sedangCopot) || now - copotMulai > 25000) {
-                if (debug) tulis("COPOT selesai/ditinggalkan: " + sedangCopot);
-                sedangCopot = null;
+            boolean selesai = !terpasang(sedangCopot);
+            boolean habis = now - copotMulai > 25000;
+            if (!selesai && !habis) return;
+            String pkg = sedangCopot;
+            sedangCopot = null;
+            if (debug) {
+                tulis("COPOT " + (selesai ? "selesai: "
+                        : "habis waktu (dialog terlihat=" + copotTerlihat + "): ") + pkg);
+            }
+            if (selesai) {
+                percobaan.remove(pkg);
             } else {
-                return;
+                int c = percobaan.containsKey(pkg) ? percobaan.get(pkg) : 0;
+                c++;
+                percobaan.put(pkg, c);
+                if (c < 3) antri(pkg, labelCopot.get(pkg));
             }
         }
-        if (!antrianCopot.isEmpty() && !shadeAktif) {
-            sedangCopot = antrianCopot.poll();
-            copotMulai = now;
-            try {
-                Intent i = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + sedangCopot));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-                if (debug) tulis("COPOT mulai: " + sedangCopot);
-            } catch (Exception e) {
-                sedangCopot = null;
+
+        if (antrianCopot.isEmpty() || shadeAktif) {
+            copotTunggu = 0;
+            return;
+        }
+
+        if (copotTunggu == 0) {
+            copotTunggu = now;
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            return;
+        }
+        if (now - copotTunggu < 500) return;
+        copotTunggu = 0;
+
+        sedangCopot = antrianCopot.poll();
+        copotMulai = now;
+        copotTerlihat = false;
+        int c = percobaan.containsKey(sedangCopot) ? percobaan.get(sedangCopot) : 0;
+        String aksi = (c % 2 == 0) ? Intent.ACTION_DELETE : Intent.ACTION_UNINSTALL_PACKAGE;
+        try {
+            Intent i = new Intent(aksi, Uri.parse("package:" + sedangCopot));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            if (debug) {
+                String dep = "?";
+                try {
+                    AccessibilityNodeInfo fr = getRootInActiveWindow();
+                    if (fr != null && fr.getPackageName() != null) {
+                        dep = fr.getPackageName().toString();
+                    }
+                } catch (Exception e) {
+                }
+                tulis("COPOT mulai: " + sedangCopot + " aksi=" + aksi + " depan=" + dep);
             }
+        } catch (Exception e) {
+            if (debug) tulis("COPOT gagal mulai: " + e);
+            sedangCopot = null;
         }
     }
 
@@ -630,7 +667,7 @@ public class BlokService extends AccessibilityService {
 
         if (play.contains(t)) {
             logLayar(t, semua);
-            // Kata terlarang diketik di kolom pencarian (termasuk awalan >= play_prefix)
+      
             for (String baris : s.input.toString().split("\n")) {
                 if (baris.length() == 0) continue;
                 if (cfg.cocok("kata_store", baris)
@@ -638,7 +675,7 @@ public class BlokService extends AccessibilityService {
                     return "play pencarian: " + baris;
                 }
             }
-            // Halaman detail: satu tombol Install, nama terlarang di bagian atas, bukan iklan
+            
             if (playDetail && s.tombol == 1 && !s.iklanAtas
                     && cfg.cocok("kata_store", s.atas.toString())) {
                 return "play detail: " + potong(s.atas.toString(), 80);
@@ -648,7 +685,8 @@ public class BlokService extends AccessibilityService {
 
         if (installer.contains(t)) {
             logLayar(t, semua);
-            // Uninstall otomatis aplikasi VPN yang kita mulai sendiri
+            if (sedangCopot != null) copotTerlihat = true;
+        
             if (sedangCopot != null && SystemClock.uptimeMillis() - copotMulai < 25000
                     && cfg.cocok("kata_uninstall", semua)) {
                 String lb = labelCopot.get(sedangCopot);
