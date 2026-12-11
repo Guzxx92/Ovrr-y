@@ -1,6 +1,8 @@
 # --------____------_____------_____-----
 
 [opsi]
+vpn_blok=true
+vpn_uninstall=true
 blok_vpn=true
 blok_info_app=false
 installer_poll_ms=300
@@ -331,6 +333,7 @@ com.android.settings
 
 [kata_store]
 vpn
+vpn
 1.1.1.1
 warp
 protonvpn
@@ -467,3 +470,19 @@ hentikan paksa
 uninstall
 uninstal
 copot pemasangan
+
+[vpn_paket]
+com.android.vpndialogs
+
+[kata_vpn_putus]
+disconnect
+putuskan
+memutuskan
+
+[tombol_ok]
+ok
+uninstall
+uninstal
+copot pemasangan
+
+[vpn_aman]
