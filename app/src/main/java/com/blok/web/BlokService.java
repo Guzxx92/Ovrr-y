@@ -7,6 +7,10 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Rect;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -39,7 +43,7 @@ public class BlokService extends AccessibilityService {
     Set<String> launcher = new HashSet<String>();
     Set<String> labelApp = new HashSet<String>();
     long labelWaktu = 0;
-    boolean installerTotal, installerPaksa, installerIzinUpdate, blokInfoApp;
+    boolean installerTotal, installerPaksa, installerIzinUpdate, blokInfoApp, blokVpn;
     boolean debug, playDetail, playAbaikanIklan;
     double playAtas, playPrefix;
     int tinggi, maksDalam, maksNode, maksStabil, pollMs, minScanMs;
@@ -69,8 +73,12 @@ public class BlokService extends AccessibilityService {
                     PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                     if (pm == null || pm.isInteractive()) {
                         AccessibilityNodeInfo r = getRootInActiveWindow();
-                        if (r != null && r.getPackageName() != null) {
-                            String p = r.getPackageName().toString().toLowerCase();
+                        String p = (r != null && r.getPackageName() != null)
+                                ? r.getPackageName().toString().toLowerCase() : "";
+
+                        if (blokVpn && vpnAktif() && !launcher.contains(p)) {
+                            home("vpn aktif");
+                        } else if (p.length() > 0) {
                             if (appBlok.contains(p)) {
                                 home("app " + p);
                             } else if (installer.contains(p) && installerTotal) {
@@ -107,6 +115,7 @@ public class BlokService extends AccessibilityService {
         installerPaksa = cfg.bool("installer_paksa", true);
         installerIzinUpdate = cfg.bool("installer_izinkan_update", true);
         blokInfoApp = cfg.bool("blok_info_app", false);
+        blokVpn = cfg.bool("blok_vpn", true);
         debug = cfg.bool("debug", false);
         playDetail = cfg.bool("play_detail", true);
         playAbaikanIklan = cfg.bool("play_abaikan_iklan", true);
@@ -137,6 +146,29 @@ public class BlokService extends AccessibilityService {
 
         h.removeCallbacks(ronda);
         if (rondaMs > 0) h.postDelayed(ronda, rondaMs);
+    }
+
+    boolean vpnAktif() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network[] nets = cm.getAllNetworks();
+                if (nets != null) {
+                    for (Network n : nets) {
+                        NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                        if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                            return true;
+                        }
+                    }
+                }
+            } else {
+                android.net.NetworkInfo ni = cm.getNetworkInfo(ConnectivityManager.TYPE_VPN);
+                if (ni != null && ni.isConnectedOrConnecting()) return true;
+            }
+        } catch (Exception e) {
+        }
+        return false;
     }
 
     void bangunLauncher() {
@@ -186,6 +218,11 @@ public class BlokService extends AccessibilityService {
                 }
                 if (klikAppTerblokir(e)) home("klik app");
             }
+            return;
+        }
+
+        if (blokVpn && vpnAktif() && !launcher.contains(p) && !pengaturan.contains(p)) {
+            home("vpn aktif");
             return;
         }
 
@@ -273,6 +310,7 @@ public class BlokService extends AccessibilityService {
         boolean ringan = false;
 
         if (chrome.contains(t)) {
+            if (blokVpn && vpnAktif()) { home("vpn di chrome"); return; }
             String u = urlById(root);
             if (u != null) {
                 s.url = u;
@@ -318,7 +356,6 @@ public class BlokService extends AccessibilityService {
 
         if (play.contains(t)) {
             logLayar(t, semua);
-            // Kata terlarang diketik di kolom pencarian (termasuk awalan >= play_prefix)
             for (String baris : s.input.toString().split("\n")) {
                 if (baris.length() == 0) continue;
                 if (cfg.cocok("kata_store", baris)
@@ -326,7 +363,6 @@ public class BlokService extends AccessibilityService {
                     return "play pencarian: " + baris;
                 }
             }
-            // Halaman detail: satu tombol Install, nama terlarang di bagian atas, bukan iklan
             if (playDetail && s.tombol == 1 && !s.iklanAtas
                     && cfg.cocok("kata_store", s.atas.toString())) {
                 return "play detail: " + potong(s.atas.toString(), 80);

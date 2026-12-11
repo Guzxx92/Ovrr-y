@@ -1,8 +1,8 @@
+# --------____------_____------_____-----
 
 [opsi]
+blok_vpn=true
 blok_info_app=false
-installer_poll_ms=300
-ronda_ms=600
 installer_poll_ms=300
 ronda_ms=600
 installer_paksa=true
@@ -20,10 +20,261 @@ debug=true
 installer_total=false
 play_atas=0.45
 
+# --------____------_____------_____-----
+
 [domain]
-tiktok
+pornhub.com
+pornhub.net
+phncdn.com
+xvideos.com
+xvideos-cdn.com
+xnxx.com
+xnxx-cdn.com
+xhamster.com
+xhamster.desi
+xhcdn.com
+redtube.com
+youporn.com
+spankbang.com
+sb-cd.com
+eporner.com
+hqporner.com
+tnaflix.com
+fuq.com
+drtuber.com
+motherless.com
+thisvid.com
+beeg.com
+porntrex.com
+pornone.com
+porngo.com
+tubepornclassic.com
+4tube.com
+keezmovies.com
+extremetube.com
+sunporno.com
+vporn.com
+porndig.com
+porn00.org
+fux.com
+alpha.porn
+brazzers.com
+bangbros.com
+realitykings.com
+naughtyamerica.com
+mofos.com
+digitalplayground.com
+teamskeet.com
+blacked.com
+tushy.com
+vixen.com
+
+# jav / asia
+missav.ws
+missav.com
+jable.tv
+javlibrary.com
+javdb.com
+javbus.com
+javmost.com
+supjav.com
+javgg.net
+njav.tv
+avgle.com
+netflav.com
+tokyomotion.net
+thisav.com
+
+# cam live
+chaturbate.com
+stripchat.com
+bongacams.com
+camsoda.com
+livejasmin.com
+myfreecams.com
+flirt4free.com
+streamate.com
+imlive.com
+jerkmate.com
+xlovecam.com
+cam4.com
+faphouse.com
+
+# onlyfans / leak / agregator
+onlyfans.com
+fansly.com
+manyvids.com
+clips4sale.com
+fapello.com
+fapachi.com
+coomer.party
+coomer.su
+kemono.party
+kemono.su
+simpcity.su
+thothub.to
+erome.com
+scrolller.com
+imagefap.com
+pornpics.com
+sex.com
+pichunter.com
+babesource.com
+
+# hentai vid
+hanime.tv
+hentaihaven.xxx
+hentaiworld.tv
+rule34video.com
+iwara.tv
+hentaistream.com
+animeidhentai.com
+oppai.stream
+yorumama.com
+
+# manga / doujin
+nhentai.net
+nhentai.to
+nhentai.xxx
+hitomi.la
+hentai2read.com
+doujins.com
+fakku.net
+tsumino.com
+simply-hentai.com
+hentaifox.com
+asmhentai.com
+ehentai.org
+exhentai.org
+hentainexus.com
+pururin.to
+9hentai.to
+hentaienvy.com
+momon-ga.com
+
+# rawan
+gelbooru.com
+danbooru.donmai.us
+rule34.xxx
+rule34.paheal.net
+realbooru.com
+xbooru.com
+tbib.org
+booru.org
+e621.net
+e926.net
+furaffinity.net
+inkbunny.net
+sankakucomplex.com
+yande.re
+konachan.com
+konachan.net
+nekopoi.care
+zerochan.net
+anime-pictures.net
+3dbooru.booru.org
+
+# ilustrasi rawan
+pixiv.net
+pximg.net
+fanbox.cc
+fantia.jp
+dlsite.com
+booth.pm
+subscribestar.adult
+newgrounds.com
+ngfiles.com
+deviantart.com
+wixmp.com
+artstation.com
+hentai-foundry.com
+literotica.com
+storiesonline.net
+asstr.org
+
+# nsfw ai 
+civitai.com
+civitai.red
+tensor.art
+seaart.ai
+janitorai.com
+spicychat.ai
+crushon.ai
+candy.ai
+dreamgf.ai
+nectar.ai
+muah.ai
+pornpen.ai
+undress.app
+deepnude.cc
+clothoff.io
+
+# rawan
+reddit.com
+redd.it
+redditmedia.com
+x.com
+twitter.com
+twimg.com
+tumblr.com
+4chan.org
+4channel.org
+4cdn.org
+8kun.top
+kiwifarms.st
+bitchute.com
+
+# proxy 
+dns.google
+cloudflare-dns.com
+mozilla.cloudflare-dns.com
+dns.adguard-dns.com
+dns.nextdns.io
+doh.opendns.com
+dns.quad9.net
+1dot1dot1dot1.cloudflare-dns.com
+croxyproxy.com
+proxysite.com
+hide.me
+kproxy.com
+filterbypass.me
+psiphon.ca
+ultrasurf.us
+torproject.org
+protonvpn.com
+windscribe.com
+1.1.1.1
+
+# file host
+uc-share.com
+drive.ucweb.com
+ucshare.org
+doodstream.com
+streamtape.com
+filemoon.sx
+vidhide.com
+vidoza.net
+vidmoly.to
+
+# --------____------_____------_____-----
 
 [app]
+com.android.vpndialogs
+com.cloudflare.onedotonedotonedotone
+com.wireguard.android
+net.openvpn.openvpn
+ch.protonvpn.android
+com.windscribe.vpn
+com.psiphon3
+com.psiphon3.subscription
+com.tunnelbear.android
+free.vpn.unblock.proxy.turbovpn
+com.jrzheng.supervpnfree
+com.expressvpn.vpn
+com.nordvpn.android
+com.surfshark.vpnclient.android
+org.torproject.android
+app.intra
 com.zhiliaoapp.musically
 com.ss.android.ugc.trill
 com.zhiliaoapp.musically.go
@@ -49,14 +300,20 @@ org.fdroid.fdroid
 com.sec.android.app.samsungapps
 com.huawei.appmarket
 
+# --------____------_____------_____-----
+
 [chrome]
 com.android.chrome
 com.chrome.beta
 com.chrome.dev
 com.chrome.canary
 
+# --------____------_____------_____-----
+
 [play]
 com.android.vending
+
+# --------____------_____------_____-----
 
 [installer]
 com.samsung.android.packageinstaller
@@ -65,10 +322,30 @@ com.coloros.packageinstaller
 com.google.android.packageinstaller
 com.android.packageinstaller
 
+# --------____------_____------_____-----
+
 [pengaturan]
 com.android.settings
 
+# --------____------_____------_____-----
+
 [kata_store]
+vpn
+1.1.1.1
+warp
+protonvpn
+windscribe
+psiphon
+tunnelbear
+turbo vpn
+supervpn
+expressvpn
+nordvpn
+surfshark
+wireguard
+openvpn
+orbot
+intra
 firefox
 brave
 opera
@@ -82,20 +359,29 @@ tor browser
 yandex
 via browser
 puffin
-tiktok
 apkpure
 aptoide
 f-droid
+
+# --------____------_____------_____-----
 
 [kata_proteksi]
 penjaga blokweb
 private dns
 dns pribadi
 nextdns
+vpn
+wireguard
+openvpn
+l2tp
+pptp
+ipsec
 
 [kata_dns_browser]
 secure dns
 dns aman
+
+# --------____------_____------_____-----
 
 [penanda_detail]
 install
@@ -117,6 +403,8 @@ uninstall
 mencopot
 copot pemasangan
 
+# --------____------_____------_____-----
+
 [iklan]
 Bersponsor
 bersponsor
@@ -133,12 +421,24 @@ Advertisement
 ad
 ads
 
+# --------____------_____------_____-----
+
 [app_nama]
 tor browser
-tiktok
+1.1.1.1
+warp
+protonvpn
+windscribe
+psiphon
+wireguard
+openvpn
+orbot
+intra
 
 [launcher_tambahan]
 com.android.systemui
+
+# --------____------_____------_____-----
 
 [play_nav]
 game
@@ -151,6 +451,8 @@ buku
 books
 anda
 you
+
+# --------____------_____------_____-----
 
 [kata_aksesibilitas]
 aksesibilitas
