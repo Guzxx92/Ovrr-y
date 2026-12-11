@@ -10,8 +10,7 @@ import android.graphics.Rect;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
-import android.net.NetworkRequest;
-import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -35,43 +34,28 @@ public class BlokService extends AccessibilityService {
         int node = 0;
         int tombol = 0;
         boolean iklanAtas = false;
+        List<AccessibilityNodeInfo> tombolBatal = new ArrayList<AccessibilityNodeInfo>();
     }
 
     public static volatile boolean hidup = false;
 
     Config cfg;
-    Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall, iklan;
-    Set<String> vpnPaket, tombolOk, shadePaket;
+    Set<String> appBlok, chrome, play, installer, pengaturan, tombolInstall, tombolBatalKata, iklan;
     Set<String> launcher = new HashSet<String>();
     Set<String> labelApp = new HashSet<String>();
     long labelWaktu = 0;
-    boolean installerTotal, installerPaksa, installerIzinUpdate, blokInfoApp;
-    boolean vpnBlok, vpnUninstall;
-    boolean debug, playDetail, playAbaikanIklan;
+    boolean installerTotal, installerPaksa, installerIzinUpdate, blokInfoApp, blokVpn;
+    boolean debug, playDetail, playAbaikanIklan, playBatalUnduh;
     double playAtas, playPrefix;
     int tinggi, maksDalam, maksNode, maksStabil, pollMs, minScanMs;
-    int installerPollMs, rondaMs, copotMaks;
-    long copotTimeout;
-
-    final ArrayDeque<String> antrianCopot = new ArrayDeque<String>();
-    final Map<String, String> labelCopot = new HashMap<String, String>();
-    final Map<String, Integer> percobaan = new HashMap<String, Integer>();
-    String sedangCopot = null;
-    long copotMulai = 0, copotTunggu = 0, lastBack = 0;
-    boolean copotTerlihat = false;
-    String lastDepanCopot = "";
-    AccessibilityNodeInfo curRoot = null;
-    ConnectivityManager cm;
-    ConnectivityManager.NetworkCallback vpnCb;
-    boolean vpnTertunda = false, shadeAktif = false;
-    long shadeMulai = 0;
+    int installerPollMs, rondaMs;
 
     final Handler h = new Handler(Looper.getMainLooper());
     final Rect rc = new Rect();
     boolean polling = false, depan = false;
     String target = "";
     int sigTerakhir = 0, stabil = 0, luar = 0;
-    long lastScan = 0, lastHome = 0;
+    long lastScan = 0, lastHome = 0, lastBatal = 0;
     String lastLayarLog = "", lastHomeLog = "", lastKlikLog = "";
 
     final Runnable cek = new Runnable() {
@@ -89,23 +73,18 @@ public class BlokService extends AccessibilityService {
                 if (cfg != null) {
                     PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                     if (pm == null || pm.isInteractive()) {
-                        tickCopot();
-                        if (vpnTertunda && !shadeAktif) {
-                            if (sedangCopot != null || !antrianCopot.isEmpty()) {
-                                vpnTertunda = false;
-                            } else {
-                                mulaiShade();
-                            }
-                        }
                         AccessibilityNodeInfo r = getRootInActiveWindow();
-                        if (r != null && r.getPackageName() != null) {
-                            String p = r.getPackageName().toString().toLowerCase();
-                            if (appBlok.contains(p) && !vpnPaket.contains(p)) {
+                        String p = (r != null && r.getPackageName() != null)
+                                ? r.getPackageName().toString().toLowerCase() : "";
+
+                        if (blokVpn && vpnAktif() && !launcher.contains(p)) {
+                            home("vpn aktif");
+                        } else if (p.length() > 0) {
+                            if (appBlok.contains(p)) {
                                 home("app " + p);
-                            } else if (installer.contains(p) && installerTotal && sedangCopot == null) {
+                            } else if (installer.contains(p) && installerTotal) {
                                 home("installer total");
-                            } else if ((installer.contains(p) || chrome.contains(p)
-                                    || vpnPaket.contains(p)) && !polling) {
+                            } else if ((installer.contains(p) || chrome.contains(p) || play.contains(p)) && !polling) {
                                 if (!p.equals(target)) {
                                     target = p;
                                     sigTerakhir = 0;
@@ -132,19 +111,22 @@ public class BlokService extends AccessibilityService {
         installer = cfg.set("installer");
         pengaturan = cfg.set("pengaturan");
         tombolInstall = cfg.set("install_tombol");
+        tombolBatalKata = cfg.set("batal_tombol");
+        if (tombolBatalKata.isEmpty()) {
+            tombolBatalKata.add("batal");
+            tombolBatalKata.add("cancel");
+            tombolBatalKata.add("batalkan");
+        }
         iklan = cfg.set("iklan");
-        vpnPaket = cfg.set("vpn_paket");
-        tombolOk = cfg.set("tombol_ok");
-        shadePaket = cfg.set("shade_paket");
         installerTotal = cfg.bool("installer_total", false);
         installerPaksa = cfg.bool("installer_paksa", true);
         installerIzinUpdate = cfg.bool("installer_izinkan_update", true);
         blokInfoApp = cfg.bool("blok_info_app", false);
-        vpnBlok = cfg.bool("vpn_blok", true);
-        vpnUninstall = cfg.bool("vpn_uninstall", true);
+        blokVpn = cfg.bool("blok_vpn", true);
         debug = cfg.bool("debug", false);
         playDetail = cfg.bool("play_detail", true);
         playAbaikanIklan = cfg.bool("play_abaikan_iklan", true);
+        playBatalUnduh = cfg.bool("play_batal_unduh", true);
         playAtas = cfg.angka("play_atas", 0.45);
         playPrefix = cfg.angka("play_prefix", 0.8);
         pollMs = (int) cfg.angka("poll_ms", 120);
@@ -154,13 +136,10 @@ public class BlokService extends AccessibilityService {
         maksNode = (int) cfg.angka("maks_node", 250);
         installerPollMs = (int) cfg.angka("installer_poll_ms", 300);
         rondaMs = (int) cfg.angka("ronda_ms", 600);
-        copotTimeout = (long) cfg.angka("copot_timeout_ms", 15000);
-        copotMaks = (int) cfg.angka("copot_maks", 5);
         tinggi = getResources().getDisplayMetrics().heightPixels;
 
         bangunLauncher();
         bangunLabel();
-        pasangVpnCallback();
 
         hidup = true;
         try {
@@ -177,330 +156,28 @@ public class BlokService extends AccessibilityService {
         if (rondaMs > 0) h.postDelayed(ronda, rondaMs);
     }
 
-    // ---------- VPN ----------
-
-    void pasangVpnCallback() {
-        lepasVpnCallback();
-        if (!vpnUninstall) return;
+    boolean vpnAktif() {
         try {
-            cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-            NetworkRequest req = new NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
-                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                    .build();
-            vpnCb = new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(Network n) {
-                    h.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            vpnTerdeteksi();
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network[] nets = cm.getAllNetworks();
+                if (nets != null) {
+                    for (Network n : nets) {
+                        NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                        if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                            return true;
                         }
-                    });
-                }
-            };
-            cm.registerNetworkCallback(req, vpnCb);
-        } catch (Exception e) {
-            vpnCb = null;
-        }
-    }
-
-    void lepasVpnCallback() {
-        try {
-            if (cm != null && vpnCb != null) cm.unregisterNetworkCallback(vpnCb);
-        } catch (Exception e) {
-        }
-        vpnCb = null;
-    }
-
-    Map<String, String> petaVpn() {
-        Map<String, String> m = new HashMap<String, String>();
-        try {
-            PackageManager pm = getPackageManager();
-            Set<String> aman = cfg.set("vpn_aman");
-            List<ResolveInfo> l = pm.queryIntentServices(new Intent("android.net.VpnService"), 0);
-            for (ResolveInfo r : l) {
-                if (r.serviceInfo == null) continue;
-                String pkg = r.serviceInfo.packageName;
-                if (pkg.equals(getPackageName()) || aman.contains(pkg.toLowerCase())) continue;
-                try {
-                    ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                    int sis = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_UPDATED_SYSTEM_APP;
-                    if ((ai.flags & sis) != 0) continue;
-                    if (ai.sourceDir == null || !ai.sourceDir.startsWith("/data/")) continue;
-                    CharSequence lb = pm.getApplicationLabel(ai);
-                    m.put(pkg, lb == null ? "" : lb.toString().trim().toLowerCase());
-                } catch (Exception e) {
-                }
-            }
-        } catch (Exception e) {
-        }
-        return m;
-    }
-
-    void antri(String pkg, String label) {
-        if (pkg == null || pkg.equals(sedangCopot) || antrianCopot.contains(pkg)) return;
-        antrianCopot.add(pkg);
-        labelCopot.put(pkg, label == null ? "" : label);
-        if (debug) tulis("ANTRI copot: " + pkg + " (" + label + ")");
-    }
-
-    void vpnTerdeteksi() {
-        if (cfg == null || !vpnUninstall) return;
-        if (debug) tulis("VPN aktif");
-        vpnTertunda = true;
-    }
-
-    void tandaiVpnDariTeks(String semua) {
-        for (Map.Entry<String, String> e : petaVpn().entrySet()) {
-            String lb = e.getValue();
-            if (lb.length() >= 3 && semua.contains(lb)) antri(e.getKey(), lb);
-        }
-    }
-
-    void mulaiShade() {
-        vpnTertunda = false;
-        shadeAktif = true;
-        shadeMulai = SystemClock.uptimeMillis();
-        performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
-        h.removeCallbacks(shadeCek);
-        h.postDelayed(shadeCek, 400);
-    }
-
-    final Runnable shadeCek = new Runnable() {
-        @Override
-        public void run() {
-            if (!shadeAktif) return;
-            long now = SystemClock.uptimeMillis();
-            try {
-                AccessibilityNodeInfo r = getRootInActiveWindow();
-                if (r != null && r.getPackageName() != null
-                        && shadePaket.contains(r.getPackageName().toString().toLowerCase())) {
-                    StringBuilder sb = new StringBuilder();
-                    kumpulTeks(r, 0, sb);
-                    String teks = sb.toString();
-                    String nama = namaSesi(teks);
-                    if (nama != null) {
-                        String pkg = cocokkanVpn(nama);
-                        if (debug) tulis("SHADE sesi: " + nama + " -> " + pkg);
-                        if (pkg != null) antri(pkg, petaVpn().get(pkg));
-                        selesaiShade(true);
-                        return;
                     }
-                    if (now - shadeMulai > 3500) {
-                        if (debug) tulis("SHADE tidak ketemu: " + potong(teks, 400));
-                        selesaiShade(true);
-                        return;
-                    }
-                } else if (now - shadeMulai > 3500) {
-                    if (debug) tulis("SHADE tidak terbuka");
-                    selesaiShade(false);
-                    return;
                 }
-            } catch (Exception e) {
-                selesaiShade(false);
-                return;
-            }
-            h.postDelayed(this, 250);
-        }
-    };
-
-    void selesaiShade(boolean tutup) {
-        shadeAktif = false;
-        h.removeCallbacks(shadeCek);
-        if (!tutup) return;
-        try {
-            AccessibilityNodeInfo r = getRootInActiveWindow();
-            if (r != null && r.getPackageName() != null
-                    && shadePaket.contains(r.getPackageName().toString().toLowerCase())) {
-                performGlobalAction(GLOBAL_ACTION_BACK);
-            }
-        } catch (Exception e) {
-        }
-    }
-
-    void kumpulTeks(AccessibilityNodeInfo n, int d, StringBuilder sb) {
-        if (n == null || d > 25 || sb.length() > 6000) return;
-        if (!n.isVisibleToUser()) return;
-        CharSequence t = n.getText();
-        CharSequence c = n.getContentDescription();
-        if (t != null && t.length() > 0) sb.append(t.toString().toLowerCase()).append(" | ");
-        if (c != null && c.length() > 0) sb.append(c.toString().toLowerCase()).append(" | ");
-        int cnt = n.getChildCount();
-        for (int i = 0; i < cnt; i++) kumpulTeks(n.getChild(i), d + 1, sb);
-    }
-
-    String namaSesi(String teks) {
-        int base = -1;
-        for (String k : cfg.list("kata_vpn_notif")) {
-            int i = teks.indexOf(k);
-            if (i >= 0 && (base < 0 || i < base)) base = i;
-        }
-        if (base < 0) return null;
-        String seg = teks.substring(base, Math.min(teks.length(), base + 250));
-        String[] frasa = {"tersambung dengan", "connected to", "connected with",
-                "diaktifkan oleh", "activated by"};
-        int mulai = -1;
-        for (String f : frasa) {
-            int i = seg.indexOf(f);
-            if (i >= 0) {
-                int e = i + f.length();
-                if (mulai < 0 || e < mulai) mulai = e;
-            }
-        }
-        if (mulai < 0) return seg;
-        return seg.substring(mulai, Math.min(seg.length(), mulai + 80));
-    }
-
-    String kutip(String s) {
-        int a = -1;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '"' || c == '\u201c' || c == '\u201d') {
-                if (a < 0) a = i;
-                else return s.substring(a + 1, i).trim();
-            }
-        }
-        return null;
-    }
-
-    String cocokkanVpn(String nama) {
-        String sesi = kutip(nama);
-        String best = null;
-        int bl = 0;
-        for (Map.Entry<String, String> e : petaVpn().entrySet()) {
-            String lb = e.getValue();
-            if (lb.length() < 3) continue;
-            boolean cocok = nama.contains(lb)
-                    || (sesi != null && sesi.length() >= 4 && lb.contains(sesi));
-            if (cocok && lb.length() > bl) {
-                best = e.getKey();
-                bl = lb.length();
-            }
-        }
-        return best;
-    }
-
-    boolean terpasang(String pkg) {
-        try {
-            getPackageManager().getPackageInfo(pkg, 0);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    void logDepanCopot() {
-        try {
-            AccessibilityNodeInfo fr = getRootInActiveWindow();
-            String dp = (fr != null && fr.getPackageName() != null)
-                    ? fr.getPackageName().toString() : "?";
-            if (!dp.equals(lastDepanCopot)) {
-                lastDepanCopot = dp;
-                tulis("COPOT depan: " + dp);
-            }
-        } catch (Exception e) {
-        }
-    }
-
-    void tickCopot() {
-        if (!vpnUninstall) return;
-        long now = SystemClock.uptimeMillis();
-
-        if (sedangCopot != null) {
-            boolean selesai = !terpasang(sedangCopot);
-            boolean habis = now - copotMulai > copotTimeout;
-            if (debug && !selesai) logDepanCopot();
-            if (!selesai && !habis) return;
-            String pkg = sedangCopot;
-            sedangCopot = null;
-            if (debug) {
-                tulis("COPOT " + (selesai ? "selesai: "
-                        : "habis waktu (dialog terlihat=" + copotTerlihat + "): ") + pkg);
-            }
-            if (selesai) {
-                percobaan.remove(pkg);
             } else {
-                int c = percobaan.containsKey(pkg) ? percobaan.get(pkg) : 0;
-                c++;
-                percobaan.put(pkg, c);
-                if (c < copotMaks) antri(pkg, labelCopot.get(pkg));
-            }
-        }
-
-        if (antrianCopot.isEmpty() || shadeAktif) {
-            copotTunggu = 0;
-            return;
-        }
-
-        if (copotTunggu == 0) {
-            copotTunggu = now;
-            performGlobalAction(GLOBAL_ACTION_HOME);
-            return;
-        }
-        if (now - copotTunggu < 500) return;
-        copotTunggu = 0;
-
-        sedangCopot = antrianCopot.poll();
-        copotMulai = now;
-        copotTerlihat = false;
-        lastDepanCopot = "";
-        int c = percobaan.containsKey(sedangCopot) ? percobaan.get(sedangCopot) : 0;
-        int v = c % 3;
-        try {
-            Uri uri = Uri.parse("package:" + sedangCopot);
-            Intent i;
-            if (v == 2) {
-                i = new Intent(Intent.ACTION_UNINSTALL_PACKAGE, uri);
-                i.setClassName("com.google.android.packageinstaller",
-                        "com.android.packageinstaller.UninstallerActivity");
-            } else {
-                i = new Intent(v == 0 ? Intent.ACTION_UNINSTALL_PACKAGE : Intent.ACTION_DELETE, uri);
-            }
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-            if (debug) {
-                tulis("COPOT mulai: " + sedangCopot + " cara=" + v + " percobaan=" + (c + 1));
+                android.net.NetworkInfo ni = cm.getNetworkInfo(ConnectivityManager.TYPE_VPN);
+                if (ni != null && ni.isConnectedOrConnecting()) return true;
             }
         } catch (Exception e) {
-            if (debug) tulis("COPOT gagal mulai: " + e);
-            sedangCopot = null;
-            percobaan.put(labelCopot.containsKey("x") ? "x" : "x", 0);
-        }
-    }
-
-    boolean klikTombol(AccessibilityNodeInfo n, Set<String> teks, int d) {
-        if (n == null || d > 14) return false;
-        CharSequence t = n.getText();
-        if (t != null && teks.contains(t.toString().trim().toLowerCase())) {
-            AccessibilityNodeInfo x = n;
-            for (int i = 0; i < 4 && x != null; i++) {
-                if (x.isClickable() && x.isEnabled()) {
-                    return x.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                }
-                x = x.getParent();
-            }
-        }
-        int cnt = n.getChildCount();
-        for (int i = 0; i < cnt; i++) {
-            if (klikTombol(n.getChild(i), teks, d + 1)) return true;
         }
         return false;
     }
-
-    void kembali(String alasan) {
-        long now = SystemClock.uptimeMillis();
-        if (now - lastBack >= 250) {
-            lastBack = now;
-            performGlobalAction(GLOBAL_ACTION_BACK);
-        }
-        if (debug && !alasan.equals(lastHomeLog)) {
-            lastHomeLog = alasan;
-            tulis("BACK: " + alasan);
-        }
-    }
-
-    // ---------- umum ----------
 
     void bangunLauncher() {
         launcher.clear();
@@ -532,8 +209,8 @@ public class BlokService extends AccessibilityService {
     }
 
     boolean dipantau(String p) {
-        return chrome.contains(p) || play.contains(p) || installer.contains(p)
-                || pengaturan.contains(p) || vpnPaket.contains(p);
+        return chrome.contains(p) || play.contains(p)
+                || installer.contains(p) || pengaturan.contains(p);
     }
 
     @Override
@@ -552,17 +229,19 @@ public class BlokService extends AccessibilityService {
             return;
         }
 
-        if (appBlok.contains(p) && !vpnPaket.contains(p)) { home("app " + p); return; }
+        if (blokVpn && vpnAktif() && !launcher.contains(p) && !pengaturan.contains(p)) {
+            home("vpn aktif");
+            return;
+        }
+
+        if (appBlok.contains(p)) { home("app " + p); return; }
 
         if (!dipantau(p)) {
             if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) reset();
             return;
         }
 
-        if (installerTotal && installer.contains(p) && sedangCopot == null) {
-            home("installer total");
-            return;
-        }
+        if (installerTotal && installer.contains(p)) { home("installer total"); return; }
 
         if (!p.equals(target)) {
             target = p;
@@ -634,12 +313,12 @@ public class BlokService extends AccessibilityService {
         if (depan) luar = 0;
         else if (++luar > 8) { reset(); return; }
         if (root == null) { jadwal(pollMs); return; }
-        curRoot = root;
 
         Snap s = new Snap();
         boolean ringan = false;
 
         if (chrome.contains(t)) {
+            if (blokVpn && vpnAktif()) { home("vpn di chrome"); return; }
             String u = urlById(root);
             if (u != null) {
                 s.url = u;
@@ -651,9 +330,9 @@ public class BlokService extends AccessibilityService {
 
         String url = s.url != null ? s.url : s.urlCadangan;
         int hs = (t + "#" + s.semua + "#" + s.input + "#" + url + "#" + s.tombol
-                + "#" + s.iklanAtas).hashCode();
+                + "#" + s.tombolBatal.size() + "#" + s.iklanAtas).hashCode();
 
-        boolean selalu = installer.contains(t) || vpnPaket.contains(t);
+        boolean selalu = installer.contains(t);
 
         if (!selalu && hs == sigTerakhir) {
             stabil++;
@@ -662,30 +341,21 @@ public class BlokService extends AccessibilityService {
             stabil = 0;
             String alasan = evaluasi(t, s, url);
             if (alasan != null) {
-                if (alasan.startsWith("vpn")) {
-                    kembali(alasan);
-                    jadwal(pollMs);
-                    return;
+                if (alasan.startsWith("play batal:")) {
+                    homeTunda(alasan, 120);
+                } else {
+                    home(alasan);
                 }
-                home(alasan);
                 return;
             }
         }
 
-        if (selalu) jadwal(vpnPaket.contains(t) ? pollMs : installerPollMs);
+        if (selalu) jadwal(installerPollMs);
         else if (stabil < maksStabil) jadwal(pollMs);
     }
 
     String evaluasi(String t, Snap s, String url) {
         String semua = s.semua.toString();
-
-        if (vpnPaket.contains(t)) {
-            if (!vpnBlok) return null;
-            if (semua.trim().length() < 3) return null;
-            if (cfg.cocok("kata_vpn_putus", semua)) return null;
-            if (vpnUninstall) tandaiVpnDariTeks(semua);
-            return "vpn dialog";
-        }
 
         if (pengaturan.contains(t)) {
             if (cfg.cocok("kata_proteksi", semua)) return "pengaturan proteksi";
@@ -701,6 +371,17 @@ public class BlokService extends AccessibilityService {
 
         if (play.contains(t)) {
             logLayar(t, semua);
+
+            // 1. Jika sedang mengunduh / ada tombol Batal pada aplikasi terlarang -> klik Batal dulu
+            if (playBatalUnduh && !s.tombolBatal.isEmpty()
+                    && (cfg.cocok("kata_store", s.atas.toString())
+                        || cfg.cocok("kata_store", semua))) {
+                if (klikNodeBatal(s.tombolBatal)) {
+                    return "play batal: " + potong(s.atas.toString(), 60);
+                }
+            }
+
+            // 2. Kata terlarang diketik di kolom pencarian
             for (String baris : s.input.toString().split("\n")) {
                 if (baris.length() == 0) continue;
                 if (cfg.cocok("kata_store", baris)
@@ -708,6 +389,8 @@ public class BlokService extends AccessibilityService {
                     return "play pencarian: " + baris;
                 }
             }
+
+            // 3. Halaman detail aplikasi terlarang
             if (playDetail && s.tombol == 1 && !s.iklanAtas
                     && cfg.cocok("kata_store", s.atas.toString())) {
                 return "play detail: " + potong(s.atas.toString(), 80);
@@ -717,15 +400,6 @@ public class BlokService extends AccessibilityService {
 
         if (installer.contains(t)) {
             logLayar(t, semua);
-            if (sedangCopot != null) copotTerlihat = true;
-            if (sedangCopot != null && SystemClock.uptimeMillis() - copotMulai < copotTimeout
-                    && cfg.cocok("kata_uninstall", semua)) {
-                String lb = labelCopot.get(sedangCopot);
-                if (lb != null && lb.length() > 0 && semua.contains(lb)) {
-                    if (curRoot != null) klikTombol(curRoot, tombolOk, 0);
-                    return null;
-                }
-            }
             if (installerPaksa) {
                 if (semua.trim().length() < 5) return null;
                 boolean copot = cfg.cocok("kata_uninstall", semua);
@@ -746,8 +420,43 @@ public class BlokService extends AccessibilityService {
         return null;
     }
 
+    boolean klikNodeBatal(List<AccessibilityNodeInfo> daftar) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastBatal < 250) return false;
+        boolean berhasil = false;
+        for (AccessibilityNodeInfo n : daftar) {
+            AccessibilityNodeInfo targetKlik = cariClickable(n);
+            if (targetKlik != null) {
+                if (targetKlik.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    berhasil = true;
+                    lastBatal = now;
+                    break;
+                }
+            }
+        }
+        return berhasil;
+    }
+
+    AccessibilityNodeInfo cariClickable(AccessibilityNodeInfo n) {
+        AccessibilityNodeInfo cur = n;
+        for (int i = 0; i < 4 && cur != null; i++) {
+            if (cur.isClickable()) return cur;
+            cur = cur.getParent();
+        }
+        return n;
+    }
+
     String potong(String s, int n) {
         return s.length() > n ? s.substring(0, n) : s;
+    }
+
+    void homeTunda(final String alasan, int delayMs) {
+        h.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                home(alasan);
+            }
+        }, delayMs);
     }
 
     void home(String alasan) {
@@ -804,6 +513,14 @@ public class BlokService extends AccessibilityService {
         return false;
     }
 
+    boolean isTombolBatal(CharSequence t, CharSequence c) {
+        String s1 = t == null ? "" : t.toString().trim().toLowerCase();
+        String s2 = c == null ? "" : c.toString().trim().toLowerCase();
+        if (s1.length() > 0 && tombolBatalKata.contains(s1)) return true;
+        if (s2.length() > 0 && tombolBatalKata.contains(s2)) return true;
+        return false;
+    }
+
     void kumpul(AccessibilityNodeInfo n, int d, Snap s) {
         if (n == null || d > maksDalam || s.node >= maksNode) return;
         if (!n.isVisibleToUser()) return;
@@ -825,6 +542,10 @@ public class BlokService extends AccessibilityService {
 
         if (t != null && tombolInstall.contains(t.toString().trim().toLowerCase())) {
             s.tombol++;
+        }
+
+        if (isTombolBatal(t, c)) {
+            s.tombolBatal.add(n);
         }
 
         CharSequence cls = n.getClassName();
@@ -886,8 +607,6 @@ public class BlokService extends AccessibilityService {
         hidup = false;
         h.removeCallbacks(ronda);
         h.removeCallbacks(cek);
-        h.removeCallbacks(shadeCek);
-        lepasVpnCallback();
         return super.onUnbind(i);
     }
 
@@ -896,8 +615,6 @@ public class BlokService extends AccessibilityService {
         hidup = false;
         h.removeCallbacks(ronda);
         h.removeCallbacks(cek);
-        h.removeCallbacks(shadeCek);
-        lepasVpnCallback();
         super.onDestroy();
     }
 }
