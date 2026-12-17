@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
     private static final int REQ_TERMUX = 77;
     private static final String BOOTSTRAP =
             "mkdir -p ~/.termux; "
-            + "grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || "
+            + "grep -q '^allow-external-apps *= *true' ~/.termux/termux.properties 2>/dev/null || "
             + "echo \"allow-external-apps=true\" >> ~/.termux/termux.properties; "
             + "termux-reload-settings";
     private String pendingCmd = null;
