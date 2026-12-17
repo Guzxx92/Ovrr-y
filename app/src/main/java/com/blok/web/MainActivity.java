@@ -3,7 +3,11 @@ package com.blok.web;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ClipData;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.IntentFilter;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -43,6 +47,35 @@ public class MainActivity extends Activity {
             + "echo \"allow-external-apps=true\" >> ~/.termux/termux.properties; "
             + "termux-reload-settings";
     private String pendingCmd = null;
+    private static final String ACT_HASIL = "com.blok.web.HASIL_TERMUX";
+    private int nomorCmd = 0;
+    private final java.util.Map<Integer, String> cmdMap = new java.util.HashMap<Integer, String>();
+    private final BroadcastReceiver hasilReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent in) {
+            int nomor = in.getIntExtra("nomor", 0);
+            String cmd = cmdMap.remove(nomor);
+            Bundle r = in.getBundleExtra("result");
+            if (r == null) r = in.getExtras();
+            String out = "", err = "", errmsg = "";
+            int kode = -1;
+            if (r != null) {
+                out = r.getString("stdout", "");
+                err = r.getString("stderr", "");
+                errmsg = r.getString("errmsg", "");
+                kode = r.getInt("exitCode", -1);
+            }
+            StringBuilder sb = new StringBuilder();
+            sb.append("$ ").append(cmd == null ? "" : cmd).append("\n");
+            if (out != null && out.trim().length() > 0) sb.append(out.trim()).append("\n");
+            if (err != null && err.trim().length() > 0) sb.append(err.trim()).append("\n");
+            if (errmsg != null && errmsg.trim().length() > 0) sb.append(errmsg.trim()).append("\n");
+            sb.append("[exit ").append(kode).append("]");
+            String teks = sb.toString();
+            if (teks.length() > 4000) teks = teks.substring(0, 4000) + "\n...(dipotong)";
+            panggilJS("tambahPesanBot(" + q(teks) + ", null)");
+        }
+    };
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -57,6 +90,7 @@ public class MainActivity extends Activity {
         }
 
         prefs = getSharedPreferences("BlokPrefs", MODE_PRIVATE);
+        registerReceiver(hasilReceiver, new IntentFilter(ACT_HASIL));
 
         if (Build.VERSION.SDK_INT >= 23 && termuxTerpasang() && !punyaIzinTermux()) {
             requestPermissions(new String[]{PERM_TERMUX}, REQ_TERMUX);
@@ -366,19 +400,28 @@ public class MainActivity extends Activity {
             panggilJS("tambahPesanBot(" + q("RUN_COMMAND gagal, memakai mode salin/tempel.") + ", null)");
             tempelKeTermux(cmd);
         } else {
-            panggilJS("tambahPesanBot(" + q("Perintah dikirim ke Termux.") + ", null)");
+            panggilJS("tambahPesanBot(" + q("Menjalankan di Termux...") + ", null)");
         }
     }
 
     private boolean runCommand(String cmd) {
         try {
+            int nomor = ++nomorCmd;
+            cmdMap.put(nomor, cmd);
+            Intent hasil = new Intent(ACT_HASIL);
+            hasil.setPackage(getPackageName());
+            hasil.putExtra("nomor", nomor);
+            int fl = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 31) fl |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent pi = PendingIntent.getBroadcast(this, nomor, hasil, fl);
+
             Intent i = new Intent("com.termux.RUN_COMMAND");
             i.setClassName("com.termux", "com.termux.app.RunCommandService");
             i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
             i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", cmd});
-            i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
-            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
-            i.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+            i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home/BlokWeb");
+            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+            i.putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pi);
             startService(i);
             return true;
         } catch (Exception e) {
@@ -412,6 +455,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try { unregisterReceiver(hasilReceiver); } catch (Exception e) {}
         if (webView != null) {
             webView.destroy();
             webView = null;
