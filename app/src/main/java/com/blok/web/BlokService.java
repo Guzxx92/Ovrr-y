@@ -101,6 +101,7 @@ public class BlokService extends AccessibilityService {
                         AccessibilityNodeInfo r = getRootInActiveWindow();
                         if (r != null && r.getPackageName() != null) {
                             String p = r.getPackageName().toString().toLowerCase();
+                            TermuxPaste.cek(BlokService.this, p);
                             if (appBlok.contains(p) && !vpnPaket.contains(p)) {
                                 home("app " + p);
                             } else if (installer.contains(p) && installerTotal && sedangCopot == null) {
@@ -548,6 +549,7 @@ public class BlokService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (cfg == null || e.getPackageName() == null) return;
         String p = e.getPackageName().toString().toLowerCase();
+        TermuxPaste.cek(this, p);
 
         if (e.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             if (launcher.contains(p)) {

@@ -6,7 +6,9 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,6 +35,14 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private static final String DEFAULT_MODEL = "gemini-2.5-flash";
+    private static final String PERM_TERMUX = "com.termux.permission.RUN_COMMAND";
+    private static final int REQ_TERMUX = 77;
+    private static final String BOOTSTRAP =
+            "mkdir -p ~/.termux; "
+            + "grep -q allow-external-apps ~/.termux/termux.properties 2>/dev/null || "
+            + "echo \"allow-external-apps=true\" >> ~/.termux/termux.properties; "
+            + "termux-reload-settings";
+    private String pendingCmd = null;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -47,6 +57,10 @@ public class MainActivity extends Activity {
         }
 
         prefs = getSharedPreferences("BlokPrefs", MODE_PRIVATE);
+
+        if (Build.VERSION.SDK_INT >= 23 && termuxTerpasang() && !punyaIzinTermux()) {
+            requestPermissions(new String[]{PERM_TERMUX}, REQ_TERMUX);
+        }
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#07080d"));
@@ -131,7 +145,6 @@ public class MainActivity extends Activity {
         String clean = teks.trim();
         String lower = clean.toLowerCase(Locale.ROOT);
 
-        // Tangkap /key apa pun bentuknya agar tidak pernah terkirim ke Gemini
         if (lower.equals("/key") || lower.startsWith("/key ")) {
             String key = clean.length() > 4 ? clean.substring(4).trim() : "";
             if (key.isEmpty()) {
@@ -145,7 +158,13 @@ public class MainActivity extends Activity {
             return;
         }
 
-        // Tangkap /model apa pun bentuknya agar tidak pernah terkirim ke Gemini
+        if (lower.equals("/termux reset")) {
+            prefs.edit().putBoolean("termux_siap", false).apply();
+            panggilJS("tambahPesanUser(" + q(clean) + ")");
+            panggilJS("tambahPesanBot(" + q("Setup Termux direset. Tombol ▶ berikutnya akan mengulang bootstrap (tekan Enter sekali di Termux).") + ", null)");
+            return;
+        }
+
         if (lower.equals("/model") || lower.startsWith("/model ")) {
             String modelBaru = clean.length() > 6 ? clean.substring(6).trim() : "";
             if (modelBaru.startsWith("models/")) {
@@ -234,7 +253,8 @@ public class MainActivity extends Activity {
                             + "Bagian di config.txt meliputi [opsi], [domain], [app], [kata_store], [kata_proteksi], [app_nama], dll. "
                             + "Jawab dengan bahasa Indonesia yang ringkas dan jelas. "
                             + "Jika pengguna meminta melakukan aksi pada file, git, atau sistem di Termux, sertakan perintah shell bash yang siap dijalankan "
-                            + "di dalam tag [CMD]perintah_bash_disini[/CMD]. Pastikan perintah aman, non-interaktif, dan berjalan di ~/BlokWeb.";
+                            + "di dalam tag [CMD]perintah_bash_disini[/CMD]. Pastikan perintah non-interaktif dan berjalan di ~/BlokWeb. "
+                            + "Perintah akan langsung dieksekusi di Termux, jadi jangan sertakan perintah destruktif (rm -rf, format, dll) kecuali diminta jelas.";
 
                     JSONObject sysText = new JSONObject().put("text", systemInstruction);
                     JSONObject sysPart = new JSONObject().put("parts", new JSONArray().put(sysText));
@@ -292,26 +312,97 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void jalankanDiTermux(String perintahBash) {
+    // ---------- Termux ----------
+
+    private boolean termuxTerpasang() {
+        try {
+            getPackageManager().getPackageInfo("com.termux", 0);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean punyaIzinTermux() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        return checkSelfPermission(PERM_TERMUX) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_TERMUX) return;
+        boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        String cmd = pendingCmd;
+        pendingCmd = null;
+        if (cmd == null) return;
+        if (ok) {
+            jalankanDiTermux(cmd);
+        } else {
+            panggilJS("tambahPesanBot(" + q("Izin Termux ditolak, memakai mode salin/tempel.") + ", null)");
+            tempelKeTermux(cmd);
+        }
+    }
+
+    private void jalankanDiTermux(String cmd) {
+        if (cmd == null || cmd.trim().isEmpty()) return;
+        if (!termuxTerpasang()) {
+            panggilJS("tambahPesanBot(" + q("Aplikasi Termux tidak ditemukan di perangkat ini.") + ", null)");
+            return;
+        }
+        if (!punyaIzinTermux()) {
+            pendingCmd = cmd;
+            panggilJS("tambahPesanBot(" + q("Izinkan akses 'Run commands in Termux' pada dialog yang muncul.") + ", null)");
+            requestPermissions(new String[]{PERM_TERMUX}, REQ_TERMUX);
+            return;
+        }
+        if (!prefs.getBoolean("termux_siap", false)) {
+            prefs.edit().putBoolean("termux_siap", true).apply();
+            panggilJS("tambahPesanBot(" + q("Setup pertama: Termux akan terbuka, perintah ditempel otomatis. Tekan ENTER sekali. Setelah ini semua perintah jalan langsung.") + ", null)");
+            tempelKeTermux(BOOTSTRAP + "\n" + cmd);
+            return;
+        }
+        if (!runCommand(cmd)) {
+            panggilJS("tambahPesanBot(" + q("RUN_COMMAND gagal, memakai mode salin/tempel.") + ", null)");
+            tempelKeTermux(cmd);
+        } else {
+            panggilJS("tambahPesanBot(" + q("Perintah dikirim ke Termux.") + ", null)");
+        }
+    }
+
+    private boolean runCommand(String cmd) {
+        try {
+            Intent i = new Intent("com.termux.RUN_COMMAND");
+            i.setClassName("com.termux", "com.termux.app.RunCommandService");
+            i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash");
+            i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", cmd});
+            i.putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home");
+            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", false);
+            i.putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0");
+            startService(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void tempelKeTermux(String teks) {
         try {
             ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("BlokWeb CMD", perintahBash));
+                cm.setPrimaryClip(ClipData.newPlainText("BlokWeb CMD", teks));
             }
-
             prefs.edit()
                     .putBoolean("auto_paste_termux", true)
                     .putLong("auto_paste_waktu", System.currentTimeMillis())
                     .apply();
-
             Intent launch = getPackageManager().getLaunchIntentForPackage("com.termux");
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(launch);
-                panggilJS("tambahPesanBot(" + q("Perintah disalin & membuka Termux untuk auto-paste...") + ", null)");
             } else {
                 prefs.edit().putBoolean("auto_paste_termux", false).apply();
-                panggilJS("tambahPesanBot(" + q("Aplikasi Termux tidak ditemukan di perangkat ini.") + ", null)");
+                panggilJS("tambahPesanBot(" + q("Aplikasi Termux tidak ditemukan.") + ", null)");
             }
         } catch (Exception e) {
             prefs.edit().putBoolean("auto_paste_termux", false).apply();
